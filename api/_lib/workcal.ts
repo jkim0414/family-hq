@@ -1,4 +1,5 @@
 import ical from "node-ical";
+import { createHash } from "node:crypto";
 import { redis } from "./db.js";
 import Anthropic from "@anthropic-ai/sdk";
 import { recordUsage } from "./usage.js";
@@ -33,8 +34,10 @@ export interface WorkBlock {
   outOfOffice: boolean;
   /** A block the parent placed on their own calendar (no other attendees): Dropoff, DNS, travel, focus. Not a meeting. */
   hold: boolean;
-  /** A commute hold — marks an in-office day. */
+  /** A commute on a day that reads, as a whole, as working on-site. */
   travel: boolean;
+  /** Travel that might be the commute in, on a day that doesn't say whether they're going in. */
+  maybeCommute?: boolean;
   /** A flight or airport run — the parent is on a trip, not at the office. */
   trip?: boolean;
   /** An attendee-less entry Kimi isn't sure about (treated as busy; she asks the parent). */
@@ -94,7 +97,7 @@ async function judgeTitles(p: Parent, titles: string[]): Promise<Record<string, 
 /** Apply the judgment to a parent's attendee-less entries (judging new titles once). */
 async function judgeHolds(p: Parent, blocks: WorkBlock[]): Promise<WorkBlock[]> {
   if (!CONFIG.judgeAttendeeless.includes(p)) return blocks;
-  const candidates = blocks.filter((b) => b.hold && !b.trip && !b.travel && !b.outOfOffice && b.title && b.title !== "Busy");
+  const candidates = blocks.filter((b) => b.hold && !b.trip && !b.travel && !b.maybeCommute && !b.outOfOffice && b.title && b.title !== "Busy");
   if (!candidates.length) return blocks;
   const kinds = await getBlockKinds(p);
   const fresh = [...new Set(candidates.map((b) => b.title))].filter((t) => !kinds[normTitle(t)]).slice(0, 40);
@@ -166,6 +169,59 @@ async function placeHolds(p: Parent, blocks: WorkBlock[]): Promise<WorkBlock[]> 
     const k = known[normTitle(b.title)];
     b.trip = k === "trip";
     b.travel = k === "commute";
+  }
+  return placeDays(p, blocks);
+}
+
+// ── Going in that day? ───────────────────────────────────────────────────────
+// A title can say a block is travel, not where to: a bare "Travel" block can be the trip in on one day
+// and a trip elsewhere on another. Whether a day is an office day is read from the whole day, once
+// per version of that day.
+type DayPlace = "office" | "not" | "unclear";
+const PLACE_DAY_S = 30 * 86400;
+async function judgeDays(p: Parent, days: { day: string; lines: string[] }[]): Promise<Record<string, DayPlace>> {
+  const res = await judge.messages.create({
+    model: PLACE_MODEL,
+    max_tokens: 600,
+    messages: [{ role: "user", content: `${p === "sam" ? "Sam" : "Alex"} works at ${workplaceOf(p)}. Below is their work calendar for some days ("hold" = a block they placed for themselves). For each day, decide whether they're working on-site at their regular workplace:
+- "office": the day reads as going in — travel there and time spent there (in-person meetings, a stretch between the trip in and the trip home).
+- "not": they're working from home or out elsewhere; any travel is to somewhere else (a lunch, a meeting out, an appointment, an errand).
+- "unclear": the calendar doesn't settle it.
+A room or office address on an invite that also has a video link doesn't by itself mean they'll be there in person — rooms ride along on recurring invites. A lone travel block says they're going somewhere, not where.
+${days.map((d) => `${d.day} (${new Date(d.day + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}):\n${d.lines.map((l) => `  ${l}`).join("\n")}`).join("\n")}
+Reply with JSON only: {"YYYY-MM-DD":"office"|"not"|"unclear", ...}` }],
+  });
+  recordUsage("workholds", PLACE_MODEL, res.usage);
+  const text = res.content.find((b) => b.type === "text")?.text || "{}";
+  const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  return Object.fromEntries(days.map((d) => [d.day, (["office", "not"].includes(j[d.day]) ? j[d.day] : "unclear") as DayPlace]));
+}
+/** Exported for checks. */
+export async function placeDays(p: Parent, blocks: WorkBlock[]): Promise<WorkBlock[]> {
+  const byDay = new Map<string, WorkBlock[]>();
+  for (const b of blocks) if (!b.allDay) (byDay.get(dayOf(b)) || byDay.set(dayOf(b), []).get(dayOf(b))!).push(b);
+  const days = [...byDay].filter(([, bs]) => bs.some((b) => b.travel)).map(([day, bs]) => {
+    const lines = bs.map((b) => `${fmt12(utcToWall(new Date(b.start), HOME_TZ).time)}–${fmt12(utcToWall(new Date(b.end), HOME_TZ).time)} ${b.title}${b.hold ? " (hold)" : ""}${b.location ? ` [at ${b.location}]` : ""}${b.video ? " [video link]" : ""}`);
+    return { day, lines, key: `workday_place:${p}:${day}:${createHash("sha1").update(lines.join("\n")).digest("hex").slice(0, 12)}` };
+  });
+  if (!days.length) return blocks;
+  const cached = await redis.mget<(DayPlace | null)[]>(...days.map((d) => d.key)).catch(() => days.map(() => null));
+  const place: Record<string, DayPlace> = {};
+  days.forEach((d, i) => { if (cached[i]) place[d.day] = cached[i]!; });
+  const fresh = days.filter((d) => !place[d.day]);
+  if (fresh.length) {
+    const judged = await judgeDays(p, fresh).catch(() => null);
+    for (const d of fresh) {
+      place[d.day] = judged?.[d.day] || "unclear";
+      if (judged) await redis.set(d.key, place[d.day], { ex: PLACE_DAY_S }).catch(() => {});
+    }
+  }
+  for (const [day, bs] of byDay) {
+    if (place[day] === "office" || !place[day]) continue;
+    for (const b of bs.filter((x) => x.travel)) {
+      b.travel = false;
+      b.maybeCommute = place[day] === "unclear";
+    }
   }
   return blocks;
 }
@@ -308,13 +364,13 @@ export function formatBlocks(blocks: WorkBlock[], opts: { availabilityOnly?: boo
   // Availability-only still says enough to plan around: where a trip is to (the airport code — not
   // a meeting name), and that the whole day is a travel day, so "blocked" holds around it read right.
   const where = (b: WorkBlock) => [...new Set(b.title.match(AIRPORT_RE) || [])].slice(0, 2).join("/");
-  const label = (b: WorkBlock) => (b.outOfOffice ? "out of office" : b.trip ? `traveling${where(b) ? ` (${where(b)} trip)` : ""}` : b.travel ? "commute (office day)" : b.hold ? "blocked" : b.unsure ? "busy (maybe movable)" : "busy");
+  const label = (b: WorkBlock) => (b.outOfOffice ? "out of office" : b.trip ? `traveling${where(b) ? ` (${where(b)} trip)` : ""}` : b.travel ? "commute (office day)" : b.maybeCommute ? "travel (destination unclear)" : b.hold ? "blocked" : b.unsure ? "busy (maybe movable)" : "busy");
   const byDay = new Map<string, string[]>();
   for (const b of blocks) {
     const s = utcToWall(new Date(b.start), HOME_TZ);
     const e = utcToWall(new Date(b.end), HOME_TZ);
     const day = b.allDay ? b.start.slice(0, 10) : s.date;
-    const tag = b.kimiHold ? " (a hold you placed for a family event)" : b.outOfOffice ? " (OUT)" : b.trip ? " (hold: trip travel)" : b.travel ? " (hold: commute — office day)" : b.hold ? " (hold)" : b.unsure ? " (no attendees — commitment or movable? unsure)" : "";
+    const tag = b.kimiHold ? " (a hold you placed for a family event)" : b.outOfOffice ? " (OUT)" : b.trip ? " (hold: trip travel)" : b.travel ? " (hold: commute — office day)" : b.maybeCommute ? " (hold: travel — maybe into the office, maybe elsewhere; the day doesn't say)" : b.hold ? " (hold)" : b.unsure ? " (no attendees — commitment or movable? unsure)" : "";
     const place = [b.location ? `at ${b.location}` : "", b.video ? "video link" : ""].filter(Boolean).join(", ");
     const what = opts.availabilityOnly ? label(b) : `${b.title}${tag}${place ? ` [${place}]` : ""}`;
     const line = b.allDay ? `all day — ${what}` : `${fmt12(s.time)}–${fmt12(e.time)} ${what}`;

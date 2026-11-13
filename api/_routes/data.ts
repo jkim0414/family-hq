@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { getState, getStateVersion, getCollection } from "../_lib/db.js";
+import { freshCalendar } from "../_lib/calsync.js";
 import { json } from "../_lib/http.js";
 import { requireUser } from "../_lib/auth.js";
 import { canSee, canSeeArtifact, isParent } from "../_lib/privacy.js";
@@ -24,6 +25,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const c = (await getCollection("comms")).find((x) => x.id === req.query.comm && canSee(x, user.id));
       return json(res, 200, { raw: c?.raw || "" });
     }
+    await freshCalendar(); // a change just made on Google Calendar shows here too (at most once a minute)
     const v = await getStateVersion();
     if (typeof req.query.v === "string" && Number(req.query.v) === v && v > 0) return json(res, 200, { unchanged: true, v });
     const state = await getState();

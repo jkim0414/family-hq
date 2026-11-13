@@ -24,7 +24,7 @@ const ev = (start: string, end: string, x: Partial<CalEvent> = {}): CalEvent => 
 const officeDay = [
   blk("08:15", "08:45", "Dropoff", { hold: true }),
   blk("08:45", "09:30", "Travel", { hold: true, travel: true }),
-  blk("10:00", "10:30", "Partner call", { video: true }),
+  blk("10:00", "10:30", "Project call", { video: true }),
   blk("10:30", "11:15", "Coffee meet", { location: "a café downtown" }),
   blk("16:00", "16:45", "Travel", { hold: true, travel: true }),
 ];
@@ -44,6 +44,17 @@ const sam = [blk("08:00", "08:40", "Morning check-in", { hold: true }), blk("08:
 check("a parent who put the event on their work calendar has planned for it", !!plannedFor(ev("07:30", "10:30"), sam));
 check("an event with no parent named is for whoever takes it", responsibleFor(ev("07:30", "10:30", { owner: [] })).anyOne && !responsibleFor(ev("07:30", "10:30")).anyOne);
 check("a private event is only for its owner", responsibleFor(ev("07:30", "10:30", { privateTo: "alex" })).parents.join() === "alex");
+
+// ── Whether a day is an office day is read from the whole day, not a "Travel" title ──
+const { placeDays } = await import("../api/_lib/workcal");
+const T = (s: string, e: string, title: string, x: Partial<WorkBlock> = {}) => ({ ...blk(s, e, title, { hold: true, travel: true }), ...x });
+const goingIn = await placeDays("alex", [T("09:00", "09:30", "Travel"), blk("10:00", "11:00", "Team meeting", { location: "Main office, Room 2" }), blk("12:00", "13:00", "Lunch out", { location: "a café near the office" }), T("16:30", "17:00", "Travel")]);
+check("travel in, in-person meetings, travel home: an office day", goingIn.filter((b) => b.travel).length === 2);
+const D2 = "2031-03-17"; // a Monday
+const at2 = (t: string) => wallToUtc(D2, t, "America/Los_Angeles").toISOString();
+const vid = (s: string, e: string, title: string, x: Partial<WorkBlock> = {}): WorkBlock => ({ start: at2(s), end: at2(e), allDay: false, title, outOfOffice: false, hold: false, travel: false, video: true, ...x });
+const lone = await placeDays("alex", [vid("10:00", "11:00", "Project call"), vid("11:00", "13:00", "Planning session"), vid("13:30", "14:00", "Travel", { video: false, hold: true, travel: true }), vid("14:00", "15:00", "Appointment", { video: false, hold: true }), vid("15:30", "16:00", "Weekly check-in", { location: "Main office, Room 2" })]);
+check("video calls, then one Travel hold before an appointment: not called an office day", !lone.some((b) => b.travel) && lone.some((b) => b.title === "Travel"), lone.filter((b) => b.title === "Travel").map((b) => b.maybeCommute ? "unclear" : "not").join());
 
 // ── A real upcoming event against the real work calendars ───────────────────
 const events = await db.getCollection("events");

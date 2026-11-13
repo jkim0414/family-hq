@@ -46,7 +46,8 @@ Theo, and Ava) is fictional.
   person ("text Sam at 6 to…"), or just the parents from a chat a grandparent is in.
 - **Plans around work.** Both parents' work calendars are read as private context — never
   copied to the family calendar — with holds (drop-off, focus time, commutes) told apart from
-  meetings.
+  meetings. Whether a day is an office day is read from the whole day (travel there, time there,
+  travel back), not from one block's title; a lone travel hold reads as "destination unclear".
 - **Work conflicts, both ways.** When a family event lands on the calendar and a parent's work
   day collides with it (a meeting, an office day, a trip), Kimi texts the parents it's for: what
   collides, where each meeting is and whether it has a video link, and what she'd do about it.
@@ -99,7 +100,8 @@ Theo, and Ava) is fictional.
   still filed as before.
 - **One conversation, app or text.** A chat in the app also reaches people by text (a shared chat
   to its group text), and anything Kimi starts on her own goes by text, so a family member who
-  never opens the app still gets everything.
+  never opens the app still gets everything. A background job reports back to the chat that
+  started it, so one started in a shared chat comes back in its group text.
 - **Work stays work.** Each parent's workplace is configured; mail about a parent's own job never
   lands on the family calendar. For a parent whose work-calendar entries without attendees are
   often real commitments, Kimi judges each one and asks them privately when unsure.
@@ -151,6 +153,8 @@ Login is a 6-digit emailed code, parents only.
   Chromium in development.
 - **Scheduling:** an external cron hits `/api/ingest` every minute; each stage self-gates
   (inbox watch and calendar mirror every ~15 minutes; invitations and the morning text every 5).
+  Edits and deletions made on Google Calendar are also taken in, at most once a minute, whenever
+  Kimi or the app reads the calendar.
   Scheduled tasks live in Redis; the
   cron reads a single "next run" key until one is due.
 - **SMS:** Twilio, one-on-one through a Messaging Service webhook (`/api/sms`) and the family

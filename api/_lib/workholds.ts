@@ -57,7 +57,7 @@ export function wantsNewHold(e: CalEvent, p: Parent, blocks: WorkBlock[]): boole
   if (plannedFor(e, blocks)) return false;
   if (clashesFor(e, p, blocks).some((c) => c.kind !== "office")) return false;
   const w = eventWindow(e)!;
-  return !blocks.some((b) => b.hold && !b.kimiHold && !b.travel && !b.trip && !b.allDay && +new Date(b.start) <= +w.from && +new Date(b.end) >= +w.to);
+  return !blocks.some((b) => b.hold && !b.kimiHold && !b.travel && !b.maybeCommute && !b.trip && !b.allDay && +new Date(b.start) <= +w.from && +new Date(b.end) >= +w.to);
 }
 
 export const holdTitle = (e: CalEvent) => `DNS – ${e.title}`.slice(0, 100);

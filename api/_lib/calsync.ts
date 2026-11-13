@@ -1,7 +1,7 @@
 import { listCalendarEvents, calendarEventGone } from "./calendar.js";
 import { toHomeZone } from "../../src/data/tz.js";
 import { classify, profileContext } from "./classify.js";
-import { appendItems, getCollection, setCollection, getProfile, getCalVersions, setCalVersions, removeItems } from "./db.js";
+import { appendItems, getCollection, setCollection, getProfile, getCalVersions, setCalVersions, removeItems, redis } from "./db.js";
 import { CONFIG } from "../../src/data/config.js";
 import { canSee, onSharedCalendar } from "./privacy.js";
 import { todosSimilar, adjustPrepDue } from "./util.js";
@@ -50,7 +50,7 @@ export interface CalSyncResult {
  * place (title/date/time/location/notes). To-dos are not re-inferred on edit.
  * Idempotent: an unchanged event (same `updated`) is skipped.
  */
-export async function importCalendarEvents(opts?: { dryRun?: boolean }): Promise<CalSyncResult> {
+export async function importCalendarEvents(opts?: { dryRun?: boolean; /** Edits and deletions only; new events wait for the regular run (they need a model read). */ quick?: boolean }): Promise<CalSyncResult> {
   const dryRun = opts?.dryRun === true;
   const result: CalSyncResult = { scanned: 0, imported: 0, updated: 0, todos: 0, skipped: 0, preview: [] };
   if (!CONFIG.calendar.importPersonal) return result;
@@ -152,7 +152,7 @@ export async function importCalendarEvents(opts?: { dryRun?: boolean }): Promise
 
     // New event → throttle expensive classify; leave unversioned so it's picked
     // up on a later run.
-    if (result.imported >= MAX_NEW_PER_RUN) continue;
+    if (opts?.quick || result.imported >= MAX_NEW_PER_RUN) continue;
 
     let c;
     let linked = "";
@@ -257,7 +257,7 @@ export async function importCalendarEvents(opts?: { dryRun?: boolean }): Promise
   // gcalId) that fall inside the window just read, and only once Google confirms the deletion.
   const seen = new Set(raw.map((r) => r.id));
   const missing = existingEvents
-    .filter((e) => e.gcalId && !seen.has(e.gcalId) && e.date > from && e.date < to)
+    .filter((e) => e.gcalId && !seen.has(e.gcalId) && e.date >= from && e.date < to)
     .slice(0, 15);
   const gone: string[] = [];
   for (const e of missing) if (await calendarEventGone(e.gcalId!)) gone.push(e.id);
@@ -285,4 +285,15 @@ export async function importCalendarEvents(opts?: { dryRun?: boolean }): Promise
   if (newComms.length) await appendItems("comms", newComms);
   await setCalVersions(verUpdates);
   return result;
+}
+
+/**
+ * Before the calendar is read (Kimi looking something up, the app opening): take in what a parent
+ * just changed or deleted on Google Calendar, at most once a minute. The full mirror runs every
+ * ~15 min; this keeps a just-made deletion from still reading as on the calendar.
+ */
+export async function freshCalendar(): Promise<void> {
+  const claimed = await redis.set("calsync_quick", Date.now(), { nx: true, ex: 60 }).catch(() => null);
+  if (!claimed) return;
+  await importCalendarEvents({ quick: true }).catch((e) => console.error("quick calendar sync failed", e));
 }

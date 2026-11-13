@@ -133,7 +133,7 @@ const BASE_TOOLS: Anthropic.Messages.ToolUnion[] = [
   {
     name: "add_event",
     description:
-      "Put a dated event on the family calendar (syncs to Google Calendar and invites Sam). Call this when a parent asks to add/schedule something or tells you about a dated plan that should be on the calendar. Times are Pacific.",
+      "Put a dated event on the family calendar (syncs to Google Calendar and invites Sam). Call this when a parent asks to add/schedule something or tells you about a dated plan that should be on the calendar. Times are Pacific unless startTz/endTz say otherwise.",
     input_schema: {
       type: "object",
       properties: {
@@ -141,7 +141,9 @@ const BASE_TOOLS: Anthropic.Messages.ToolUnion[] = [
         date: { type: "string", description: "YYYY-MM-DD" },
         start: { type: "string", description: "HH:mm (24h). Anything with hours gets them — a place open 10–5 on the day they're going is 10:00–17:00. Omit (all-day) only when there's no time at all: no school, a break, a dress-up day. All-day hides it on the calendar and from conflict checks." },
         end: { type: "string", description: "HH:mm (24h). The stated end; if none is given, your estimate of how long it runs (a parade ~30 min, a party ~2 h)." },
-        endDate: { type: "string", description: "YYYY-MM-DD if a multi-day all-day span" },
+        endDate: { type: "string", description: "YYYY-MM-DD when it ends on a later day: the last day of a multi-day all-day span, or the day a timed event ends (a red-eye's arrival date)" },
+        startTz: { type: "string", description: 'IANA zone the start time is in, when not Pacific: a flight departs in its departure airport\'s zone ("America/Chicago" for a Chicago airport)' },
+        endTz: { type: "string", description: "IANA zone the end time is in, when not Pacific: a flight lands in its arrival airport's zone" },
         location: { type: "string" },
         notes: { type: "string", description: "What to bring/wear, confirmation numbers, details" },
         people: { type: "array", items: { type: "string" }, description: 'Who it is FOR: "max","theo","ava","alex","sam","grandma" or a guest name' },
@@ -164,8 +166,11 @@ const BASE_TOOLS: Anthropic.Messages.ToolUnion[] = [
           properties: {
             title: { type: "string" },
             date: { type: "string", description: "YYYY-MM-DD" },
-            start: { type: "string", description: "HH:mm Pacific; omit to keep" },
-            end: { type: "string", description: "HH:mm Pacific" },
+            start: { type: "string", description: "HH:mm Pacific (or in startTz); omit to keep" },
+            end: { type: "string", description: "HH:mm Pacific (or in endTz)" },
+            endDate: { type: "string", description: "YYYY-MM-DD when it ends on a later day (a red-eye's arrival date)" },
+            startTz: { type: "string", description: "IANA zone of start, when not Pacific (a flight's departure airport)" },
+            endTz: { type: "string", description: "IANA zone of end, when not Pacific (a flight's arrival airport)" },
             allDay: { type: "boolean" },
             location: { type: "string" },
             notes: { type: "string" },
@@ -912,11 +917,22 @@ async function ensureBrowser(ctx: RunCtx): Promise<web.BrowserHandle> {
   return ctx.handle;
 }
 
+/** An IANA zone the model named, or Pacific when it named none (or one that isn't real). */
+const zoneOr = (tz: unknown): string => {
+  if (typeof tz !== "string" || !tz) return HOME_TZ;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch {
+    return HOME_TZ;
+  }
+};
+
 const fmtEvent = (e: CalEvent) => {
   const t = toHomeZone(e);
   const when = e.allDay
     ? `${t.date}${e.endDate && e.endDate !== e.date ? `→${e.endDate}` : ""} (all day)`
-    : `${t.date} ${fmt12(t.start)}${t.end ? `–${fmt12(t.end)}` : ""}`;
+    : `${t.date} ${fmt12(t.start)}${t.end ? `–${t.endDate ? `${t.endDate} ` : ""}${fmt12(t.end)}` : ""}`;
   const drive = !e.allDay && t.start && e.travelMin && e.travelMin >= 10 && e.travelMin <= 180 ? ` · ~${e.travelMin} min drive, leave by ${fmt12(leaveByTime(t.start, e.travelMin))}` : "";
   return `• [${e.id}] ${when} — ${e.title}${e.location ? ` @ ${e.location}` : ""}${drive}${e.prep ? ` · notes: ${clip(e.prep, 120)}` : ""}${
     e.people?.length ? ` · for ${e.people.join(",")}` : ""
@@ -1015,6 +1031,10 @@ async function runTool(name: string, input: any, ctx: RunCtx): Promise<ToolOut> 
   const scope = artifactScope(members, task);
   const viewer: Viewer = members.length === 1 ? members[0] : "family";
   const today = todayPT();
+  if (["get_upcoming", "search", "add_event", "update_event", "delete_events"].includes(name)) {
+    const { freshCalendar } = await import("./calsync.js");
+    await freshCalendar();
+  }
   switch (name) {
     case "get_upcoming": {
       const days = Math.min(Math.max(Number(input?.days) || 14, 1), 120);
@@ -1120,6 +1140,8 @@ async function runTool(name: string, input: any, ctx: RunCtx): Promise<ToolOut> 
         start,
         end: input?.end || undefined,
         endDate: input?.endDate || undefined,
+        startTz: start ? zoneOr(input?.startTz) : undefined,
+        endTz: start ? zoneOr(input?.endTz) : undefined,
         allDay: !start,
         location: input?.location || undefined,
         prep: input?.notes || undefined,
@@ -1194,12 +1216,13 @@ async function runTool(name: string, input: any, ctx: RunCtx): Promise<ToolOut> 
       if (evt.allDay) {
         evt.start = undefined;
         evt.end = undefined;
-      } else if (set.start !== undefined || set.end !== undefined || set.date) {
-        // New times given by the assistant are Pacific wall-clock, on one day. A change to anything
-        // else (notes, place) leaves a flight's zones or a multi-day span alone.
-        evt.startTz = HOME_TZ;
-        evt.endTz = HOME_TZ;
-        evt.endDate = undefined;
+      } else if (set.start !== undefined || set.end !== undefined || set.date || set.endDate !== undefined) {
+        // New times are wall-clock in the zones given (Pacific if none), ending the same day unless
+        // endDate says later. A change to anything else (notes, place) leaves a flight's zones or a
+        // multi-day span alone.
+        evt.startTz = zoneOr(set.startTz);
+        evt.endTz = zoneOr(set.endTz);
+        evt.endDate = set.endDate && set.endDate > evt.date ? set.endDate : undefined;
         settleTimes(evt);
       }
       if (set.location !== undefined) evt.location = set.location || undefined;
@@ -1711,7 +1734,7 @@ async function runTool(name: string, input: any, ctx: RunCtx): Promise<ToolOut> 
       child.status = "running";
       child.nextCheckAt = new Date().toISOString();
       await saveTask(child);
-      return `Started background browser task ${id}. It will message ${who} when done, or when it needs approval for an irreversible step.`;
+      return `Started background browser task ${id}. It will report back in this chat when done${members.length > 1 ? " (its group text)" : ""}, and text ${who} if it needs approval for an irreversible step.`;
     }
 
     // ── browser ──
@@ -3023,7 +3046,7 @@ export async function stopTask(taskId: string, by: string, reason = "stopped by 
     console.error("stopTask: action cleanup failed", e);
   }
   const msg = `Background task "${task.title}" was stopped (${reason}).`;
-  if (by === "system") await reachOut([task.owner], msg, threadOf(task)).catch(() => {});
+  if (by === "system") await reachOut(membersOf(task), msg, threadOf(task)).catch(() => {});
   await postToMain(msg, task.parentThread || MAIN_TASK_ID).catch(() => {});
   return task;
 }
@@ -3143,8 +3166,9 @@ export async function runDueTasks(budgetMs: number): Promise<number> {
       await saveTask(task);
       const reply = await runAgent(task, { deadlineMs: started + budgetMs });
       if (reply) {
-        // A chat's late reply reaches everyone in that chat (its group text); a background job's, whoever asked.
-        const to = (task.kind || "chat") === "chat" ? membersOf(task) : [task.owner];
+        // A late reply reaches everyone in the chat it belongs to (its group text when shared). For a
+        // background job that's the chat that started it, not the asker's own thread.
+        const to = membersOf(task);
         await reachOut(to, reply, threadOf(task)).catch((e) => console.error("notify failed", e));
         if (task.kind === "browser") {
           await web.releaseSession(task.browserSessionId);
