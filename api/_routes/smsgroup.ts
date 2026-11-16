@@ -148,6 +148,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Several texts in a row from one person: answer them once, together.
         const whole = await coalesce(`group:${thread}:${who}`, text);
         if (whole === null) return;
+        // A photo sent with these words can land a moment after them, or at the same instant (then
+        // neither saw the other on arrival). If one from them came in while these waited, they go together.
+        const late = await redis.get<PendingPhoto>(photoKey).catch(() => null);
+        if (late && late.who === who && fresh(late.at, PHOTO_WAIT_MS + 15_000)) {
+          await redis.del(photoKey);
+          return void (await fileFromGroup(thread, who, whole, late.chatServiceSid, late.media));
+        }
         const { reply } = await withThread(() => converse(thread, who, "group", whole, Date.now() + 200_000));
         if (reply) await sendGroup(thread, reply);
       } catch (e) {

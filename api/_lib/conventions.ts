@@ -12,7 +12,7 @@ export const PREP_CONVENTIONS = `PREP CONVENTIONS — use exactly these, one to-
   Name the birthday child as fully as the message allows (first name + the host family's surname, e.g. "Theo Nguyen") so two parties the same weekend never blur together.
 - Our own kid's party → "Order food for <kid>'s party" per the profile's vendors, due 5 days before.
 - Something a kid must bring in (flowers, snacks, supplies) → "Buy <item> for <kid/class>", due the day before (2–3 days if it must be ordered).
-- Potluck / bring a dish → "Make or buy a dish for <event>", due the day before.
+- Potluck / bring a dish → "Make or buy a dish for <event>", due the day before ("Make <dish> for <event>" once they've said what they're bringing).
 - Field trip → "Sign permission slip for <trip>" (the form's deadline) and "Pack a bag lunch for <kid>" (the day before).
 Prep is PARENT work: owner = the responsible parent(s), default ["alex","sam"]; people = the kid(s) it's for.`;
 

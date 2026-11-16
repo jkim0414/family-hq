@@ -56,7 +56,7 @@ import { CONFIG } from "../../src/data/config.js";
 import { shortTitle } from "../../src/data/text.js";
 import { titlesSimilar, eventsSimilar, todosSimilar, mergeEventDetails, settleTimes } from "./util.js";
 import { PREP_CONVENTIONS, NAME_COLLISIONS } from "./conventions.js";
-import { REACTIONS, setReaction } from "./reactions.js";
+import { REACTIONS, setReaction, getReactions, entryKey } from "./reactions.js";
 import { sendReactionSms, getSmsOptIn, phoneFor } from "./notify.js";
 import { sendGroupReaction } from "./groupsms.js";
 import type { Task, TaskLogEntry, CalEvent, Todo, Channel, StepPayload, Member, FileDoc } from "../../src/data/types";
@@ -193,7 +193,7 @@ const BASE_TOOLS: Anthropic.Messages.ToolUnion[] = [
   {
     name: "add_todo",
     description:
-      "Add a to-do for the parents. Call this when asked to remind/track something, or when an event you're filing clearly implies prep (gift, permission slip, RSVP). Owner defaults to both parents.",
+      "Add a to-do for the parents. Call this when asked to remind/track something, or when an event you're filing clearly implies prep (gift, permission slip, RSVP). Owner defaults to both parents. One job, one to-do: if an open to-do already covers the work (one batch of food for two gatherings, one shopping trip for two parties), update that one instead (update_todo: title and detail naming both, the earlier due date).",
     input_schema: {
       type: "object",
       properties: {
@@ -2171,6 +2171,7 @@ Replies to the morning text land here: "done" → complete_todo, "drop it" → c
 GETTING IT RIGHT — the family's goal is the job, not a reply. Lessons from real misses:
 - Look before you ask. Never ask someone for something you can find: an email they sent you (search_email, then read_email), a date already on the calendar (search; get_upcoming with from for later months), an order or a confirmation. If a search comes up empty, try other words, the other inboxes, and the calendar around the date before saying it isn't there.
 - Check before you assert. Say only what you looked up, as it came back. Open or closed, hours, dates, prices, which model fits: confirm from the official source (search_places shows whether a place is open; read the venue's own page) or say plainly it's unverified. Never fill gaps from another year, another venue, or an aggregator. Describe what a tool actually did, not what you meant it to do.
+- A date is this year's only when the source shows it: the year printed with it, or a listing posted for this season. Official sites keep past years' event pages up, and weekdays repeat (some years share a whole calendar), so a weekday and date that fit this year prove nothing. A search result is a lead, not a check: open the page. If the year isn't shown, call it unconfirmed and say why; if they file it anyway, put that in its notes.
 - Routines bend. On no-school days, breaks, holidays, and travel days the usual pickups, aftercare, and office days don't apply: check that day on the family calendar and the work calendars before leaning on a routine. A TRAVEL DAY on a work calendar means that parent is away for part of it.
 - Someone's own word about themselves beats a calendar. When a family member has told you where they'll be (a trip, a correction saved in the facts), that's the answer, even if a calendar hasn't caught up; say it plainly and mention the calendar only as an aside ("your work calendar still shows an office day; worth updating").
 - Cross-check. Before suggesting a time, check it for conflicts. When you file something, check it against what's already planned or what you advised earlier (a visit landing on a trip you suggested) and say so.
@@ -2491,13 +2492,19 @@ async function reactToLatest(task: Task, emoji: string): Promise<boolean> {
   if (!REACTIONS.includes(emoji)) return false;
   const target = [...task.log].reverse().find((e) => e.kind === "user");
   if (!target) return false;
+  // Already reacted with this one (a second react call in the same turn): nothing new to send.
+  if ((await getReactions(task.id))[entryKey(target)]?.some((r) => r.by === "kimi" && r.emoji === emoji)) return true;
   await setReaction(task.id, target, "kimi", emoji);
   // Texts: send the same tapback a phone would, so it shows on their bubble (one-on-one or in the group).
+  // It quotes their words exactly as they sent them, without the app's "📎 photo" line; a phone only
+  // turns the text into a tapback when the quote matches, so a photo with no words gets none.
+  const words = attachmentNoteOff(target.text);
   const who = (["alex", "sam", "grandma"] as const).find((m) => memberName(m) === target.who) ?? null;
+  if (!words) return true;
   if (task.channel === "sms" && who && (await getSmsOptIn(who)) === "enrolled") {
-    await sendReactionSms(phoneFor(who), emoji, target.text).catch((e) => console.error("reaction text failed", e));
+    await sendReactionSms(phoneFor(who), emoji, words).catch((e) => console.error("reaction text failed", e));
   } else if (task.channel === "group") {
-    await sendGroupReaction(threadOf(task), emoji, target.text).catch((e) => console.error("group reaction failed", e));
+    await sendGroupReaction(threadOf(task), emoji, words).catch((e) => console.error("group reaction failed", e));
   }
   return true;
 }
@@ -2516,6 +2523,9 @@ export function newTask(id: string, title: string, owner: Member, channel: Chann
 
 /** Append a parent's message to the task thread (tagged with speaker/channel/time). */
 export type Attachment = { mediaType?: string; data: string };
+
+/** A logged message without the "📎 photo" line addUserMessage adds for its attachments: the words they sent. */
+export const attachmentNoteOff = (logged: string): string => logged.replace(/\n?📎 (photo|PDF|\d+ attachments)$/, "").trim();
 
 export function addUserMessage(task: Task, who: Member, channel: Channel, text: string, opts: { log?: boolean; attachments?: Attachment[] } = {}) {
   const name = memberName(who);
