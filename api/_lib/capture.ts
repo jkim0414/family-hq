@@ -128,7 +128,10 @@ export async function runCapture(input: CaptureInput): Promise<CaptureResult> {
     .filter((e) => e.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 100);
-  const eventsCtx = upcoming.length
+  // Something filed to stay private (a Just-me chat, "keep this between us") is never matched
+  // against the shared calendar: it isn't shown those events, and can't update or remove them.
+  const keeping = !!(input.keep && (input.scope?.privateTo || input.scope?.audience));
+  const eventsCtx = upcoming.length && !keeping
     ? "EXISTING EVENTS (id | date time | title @ location):\n" +
       upcoming
         .map((e) => `${e.id} | ${e.date} ${e.allDay ? "all-day" : `${e.start || ""}${e.end ? `–${e.end}` : ""}`} | ${e.title}${e.location ? ` @ ${e.location}` : ""}`)
@@ -208,6 +211,10 @@ export async function runCapture(input: CaptureInput): Promise<CaptureResult> {
   }
 
   const kept = input.keep && (input.scope?.privateTo || input.scope?.audience) ? { ...input.scope } : null;
+  if (kept) {
+    c.updates = [];
+    c.deletes = [];
+  }
   const base = `cap-${Date.now().toString(36)}`;
   const commId = `comm-${base}`;
   const newEvents: CalEvent[] = [];
@@ -221,13 +228,10 @@ export async function runCapture(input: CaptureInput): Promise<CaptureResult> {
   for (const u of c.updates) {
     const target = existingEvents.find((e) => e.id === u.id);
     if (!target || !u.set) continue;
+    // Through the same merge as everything else: a span keeps (or carries along) its last day,
+    // and a start time added to an all-day entry makes it a timed one.
     const { title, date, start, end, location, prep } = u.set;
-    if (title) target.title = title;
-    if (date) target.date = date;
-    if (start !== undefined) target.start = start;
-    if (end !== undefined) target.end = end;
-    if (location !== undefined) target.location = location;
-    if (prep !== undefined) target.prep = prep;
+    mergeEventDetails(target, { title: title || undefined, date: date || undefined, start, end, location, prep });
     if (!updatedEvents.includes(target)) updatedEvents.push(target);
     eventIds.push(target.id);
   }

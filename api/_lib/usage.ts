@@ -6,7 +6,7 @@ import { redis } from "./db.js";
 // Read it with `npx tsx scripts/usage-report.ts`.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type UsageSite = "chat" | "browser" | "classify" | "classify_pdf" | "verify" | "receipts" | "triage" | "guard" | "workholds";
+export type UsageSite = "chat" | "browser" | "classify" | "classify_pdf" | "verify" | "verify_done" | "receipts" | "triage" | "guard" | "workholds" | "commit_check" | "caregiver_mail" | "dropin";
 
 interface UsageLike {
   input_tokens?: number | null;

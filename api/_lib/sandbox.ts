@@ -5,7 +5,9 @@
 // (A failed test run once put a fake event on the shared calendar, inviting a parent.)
 // ─────────────────────────────────────────────────────────────────────────────
 
-const deployed = () => !!process.env.VERCEL;
+// (VERCEL_ENV "development" is what `vercel env pull` writes into a local env file; the scripts
+// load that file whole, and a local run must stay local whatever it contains.)
+const deployed = () => !!process.env.VERCEL && process.env.VERCEL_ENV !== "development";
 
 /** Whether outward effects are on here (the deployed app, or a local run that explicitly allows them). */
 export const outwardEnabled = () => deployed() || process.env.ALLOW_LOCAL_SIDE_EFFECTS === "1";

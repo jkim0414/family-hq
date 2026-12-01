@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { relativeDay, isEventPast, formatPhone, displayDate, homeSortKey } from "../store";
+import { relativeDay, isEventPast, formatPhone, displayDate, homeSortKey, todayISO } from "../store";
 import { peopleOf } from "../data/people";
 import { useData } from "../dataStore";
 import { Card, PageHeader, Empty, SourceBadge, SectionHeader, Button, Collapsible } from "../components/ui";
@@ -135,7 +135,8 @@ export default function KidPage() {
               <Card key={e.id} className="p-3">
                 <div className="flex justify-between">
                   <span className="text-sm font-medium text-ink">{e.title}</span>
-                  <span className="text-xs text-accent">{relativeDay(displayDate(e))}</span>
+                  {/* Something already under way (a break that began Monday) reads as now, not "2 days ago". */}
+                  <span className="text-xs text-accent">{displayDate(e) < todayISO() ? "Now" : relativeDay(displayDate(e))}</span>
                 </div>
                 {e.prep && <div className="mt-1 text-xs text-warn">📋 {e.prep}</div>}
               </Card>

@@ -22,6 +22,9 @@
   "functions": {
     "api/router.ts": {
       "maxDuration": 300
+    },
+    "api/alexa.ts": {
+      "maxDuration": 300
     }
   },
   "headers": [

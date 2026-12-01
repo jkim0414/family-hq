@@ -70,9 +70,11 @@ export async function createCalendarEvent(
     const sameDay = await cal.events.list({
       calendarId: CONFIG.calendar.targetCalendarId,
       timeMin: `${prevDay(evt.date)}T00:00:00Z`,
-      timeMax: `${nextDay(evt.date)}T00:00:00Z`,
+      // Through the end of the event's day at home: midnight UTC is only 4 or 5 PM Pacific, and an
+      // evening event already on the calendar has to be seen here or it gets a second copy.
+      timeMax: `${nextDay(nextDay(evt.date))}T00:00:00Z`,
       singleEvents: true,
-      maxResults: 50,
+      maxResults: 100,
     });
     // Never a repeating event (a routine is never the one-off being filed, and linking to it means
     // every later edit rewrites that week's occurrence), and never one at a different time.
@@ -119,29 +121,56 @@ export async function updateCalendarEvent(evt: CalEvent, opts?: { silent?: boole
     }
     return evt.gcalId;
   }
+  // Change what Kimi keeps (title, place, time, notes) and leave the guest list alone: replacing
+  // the whole event would drop anyone a parent added in Google Calendar (and Google emails a
+  // removed guest that it's cancelled).
+  const { summary, location, start, end, description } = buildBody(evt);
   try {
-    await cal.events.update({
+    await cal.events.patch({
       calendarId: CONFIG.calendar.targetCalendarId,
       eventId: evt.gcalId,
       sendUpdates: opts?.silent ? "none" : "all",
-      requestBody: buildBody(evt),
+      requestBody: { summary, location, start, end, description },
     });
     return evt.gcalId;
-  } catch {
+  } catch (e) {
+    console.error("calendar update failed", (e as Error)?.message);
     return evt.gcalId;
   }
 }
 
-/** True only when Google confirms the event was deleted (cancelled, or gone). Any doubt → false. */
-export async function calendarEventGone(gcalId: string): Promise<boolean> {
+/**
+ * Where an event on Google Calendar is now: gone (deleted there), or its title, place and time in
+ * the home zone. `null` when it can't be read (any doubt: nothing is assumed).
+ */
+export async function calendarEventNow(gcalId: string): Promise<{ gone: true } | { gone: false; title: string; date: string; start?: string; end?: string; endDate?: string; allDay: boolean; location?: string } | null> {
   const cal = await getCal();
-  if (!cal || !gcalId) return false;
+  if (!cal || !gcalId) return null;
   try {
-    const r = await cal.events.get({ calendarId: CONFIG.calendar.targetCalendarId, eventId: gcalId });
-    return r.data.status === "cancelled";
+    const e = (await cal.events.get({ calendarId: CONFIG.calendar.targetCalendarId, eventId: gcalId })).data;
+    if (e.status === "cancelled") return { gone: true };
+    const tz = CONFIG.calendar.timeZone;
+    const allDay = !e.start?.dateTime;
+    let date = (e.start?.date || "").slice(0, 10);
+    let start: string | undefined, end: string | undefined, endDate: string | undefined;
+    if (allDay) {
+      const last = e.end?.date ? prevDay(e.end.date.slice(0, 10)) : date; // the end is exclusive
+      if (last > date) endDate = last;
+    } else {
+      const s = utcToWall(new Date(e.start!.dateTime!), tz);
+      date = s.date;
+      start = s.time;
+      if (e.end?.dateTime) {
+        const ed = utcToWall(new Date(e.end.dateTime), tz);
+        end = ed.time;
+        if (ed.date !== date) endDate = ed.date;
+      }
+    }
+    if (!date) return null;
+    return { gone: false, title: e.summary || "(untitled)", date, start, end, endDate, allDay, location: e.location || undefined };
   } catch (e) {
     const code = (e as { code?: number; status?: number }).code ?? (e as { status?: number }).status;
-    return code === 404 || code === 410;
+    return code === 404 || code === 410 ? { gone: true } : null;
   }
 }
 

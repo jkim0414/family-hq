@@ -1,5 +1,5 @@
 import { isTodoUrgent as isTodoUrgentOn, URGENT_DAYS } from "./data/digest";
-import { toHomeZone, eventEndUtc, fmt12, homeSortKey } from "./data/tz";
+import { toHomeZone, eventEndUtc, fmt12, homeSortKey, HOME_TZ } from "./data/tz";
 export { homeSortKey };
 import type { KidId } from "./data/types";
 
@@ -9,12 +9,9 @@ import { personColor } from "./data/people";
 
 // ── Date helpers ─────────────────────────────────────────────────────────────
 
-// LOCAL calendar date (not UTC) — using toISOString() here shifts the date in the
-// evening for negative-UTC zones, making "tomorrow" read as "today".
-export const todayISO = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+// Today at home (Pacific), not on the phone's clock: events and to-dos are filed by the family's
+// day, so a phone in another time zone still shows this afternoon's pickup under "Today".
+export const todayISO = () => new Date().toLocaleDateString("en-CA", { timeZone: HOME_TZ });
 
 export function fmtDate(iso: string): string {
   const d = new Date(iso + "T00:00:00");

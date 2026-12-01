@@ -17,16 +17,24 @@ function formatter(tz: string, withSeconds: boolean): Intl.DateTimeFormat {
   const key = `${tz}|${withSeconds ? 1 : 0}`;
   let f = fmtCache.get(key);
   if (!f) {
-    f = new Intl.DateTimeFormat(withSeconds ? "en-US" : "en-CA", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      ...(withSeconds ? { second: "2-digit" } : {}),
-      hour12: false,
-    });
+    const make = (timeZone: string) =>
+      new Intl.DateTimeFormat(withSeconds ? "en-US" : "en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        ...(withSeconds ? { second: "2-digit" } : {}),
+        hour12: false,
+      });
+    // A zone that isn't one ("ET", a made-up city) reads as home time: one such event must not
+    // take the whole screen down (these run while the app draws).
+    try {
+      f = make(tz);
+    } catch {
+      f = make(HOME_TZ);
+    }
     fmtCache.set(key, f);
   }
   return f;
@@ -42,7 +50,12 @@ function offsetMin(d: Date, tz: string): number {
 
 /** The UTC instant of wall-clock `date` + `time` in `tz` (two-pass for DST edges). */
 export function wallToUtc(date: string, time: string, tz: string): Date {
-  const guess = new Date(`${date}T${time}:00Z`);
+  // "9:00" is 09:00; a time or date that isn't one falls back to noon / the Unix epoch (long past)
+  // rather than an Invalid Date, which throws when formatted.
+  const hm = time.match(/^(\d{1,2}):(\d{2})/);
+  let guess = new Date(`${date}T${hm ? `${hm[1].padStart(2, "0")}:${hm[2]}` : "12:00"}:00Z`);
+  if (Number.isNaN(guess.getTime())) guess = new Date(`${date}T12:00:00Z`);
+  if (Number.isNaN(guess.getTime())) return new Date(0);
   let off = offsetMin(guess, tz);
   let utc = new Date(guess.getTime() - off * 60000);
   const off2 = offsetMin(utc, tz);
@@ -52,6 +65,7 @@ export function wallToUtc(date: string, time: string, tz: string): Date {
 
 /** Wall-clock date + HH:mm of instant `d` in `tz`. */
 export function utcToWall(d: Date, tz: string): { date: string; time: string } {
+  if (Number.isNaN(d.getTime())) d = new Date(0);
   const parts = formatter(tz, false).formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value || "";
   return { date: `${get("year")}-${get("month")}-${get("day")}`, time: `${String(Number(get("hour")) % 24).padStart(2, "0")}:${get("minute")}` };

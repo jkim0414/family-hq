@@ -96,7 +96,7 @@ export function HouseholdProfile() {
         title="People we rely on"
         count={p.people.length}
         defaultOpen={false}
-        actions={<TextAction onClick={() => setEditPerson({ id: newId("p"), name: "", relation: "Friend family" })}>+ Add</TextAction>}
+        actions={readOnly ? undefined : <TextAction onClick={() => setEditPerson({ id: newId("p"), name: "", relation: "Friend family" })}>+ Add</TextAction>}
       >
         <div className="space-y-3">
           {Object.entries(groups).map(([rel, ppl]) => (
@@ -104,7 +104,7 @@ export function HouseholdProfile() {
               <div className="mb-1 text-xs font-medium text-ink-3">{rel}</div>
               <Card className="divide-y divide-line">
                 {ppl.map((person) => (
-                  <button key={person.id} type="button" className="block w-full px-4 py-3 text-left" onClick={() => setEditPerson(person)}>
+                  <button key={person.id} type="button" disabled={readOnly} className="block w-full px-4 py-3 text-left" onClick={() => setEditPerson(person)}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-ink">{person.name}</span>
                       {person.phone && <span className="shrink-0 text-xs text-accent">{formatPhone(person.phone)}</span>}

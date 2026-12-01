@@ -14,7 +14,7 @@ const ORIGIN = "https://kimi.demo";
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".json": "application/json", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon" };
 
 function api(path: string, q: URLSearchParams): unknown {
-  if (path === "/api/data") return { kids: d.kids, places: d.places, contacts: d.contacts, routines: d.routines, comms: d.comms, events: d.events, todos: d.todos, suggestions: [], actions: d.actions, audit: d.audit, spending: d.spending, profile: d.profile, v: 1 };
+  if (path === "/api/data") return { family: d.family, kids: d.kids, places: d.places, contacts: d.contacts, routines: d.routines, comms: d.comms, events: d.events, todos: d.todos, suggestions: [], actions: d.actions, audit: d.audit, spending: d.spending, profile: d.profile, v: 1 };
   if (path === "/api/tasks" && q.get("after")) return { unread: 0 };
   if (path === "/api/tasks" && q.get("id")) return { task: { id: "task-main", title: "Family chat", status: "open", log: d.chatLog } };
   if (path === "/api/tasks") return { tasks: d.tasks };

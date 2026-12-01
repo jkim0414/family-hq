@@ -134,7 +134,9 @@ if (!flag) {
     const missing = all.filter((f) => !keyWords(f.event.title).some((w) => t.includes(w)) && !discussed(f.event.title));
     check("several conflicts at once: every one is raised", missing.length === 0, missing.map((f) => f.event.title).join("; "));
   }
-  const moved = events.map((e) => (e.id === flag.event.id ? { ...e, start: flag.event.start, end: flag.event.end, owner: [...(e.owner || []), "x"] } : e));
+  // (Who it's for changes, and still includes the parent who clashes: an event with no parent named
+  // that gains only someone else would rightly become "theirs", not a conflict.)
+  const moved = events.map((e) => (e.id === flag.event.id ? { ...e, start: flag.event.start, end: flag.event.end, owner: [...new Set([...(e.owner || []), flag.clashes[0].parent, "x"])] } : e));
   check("a change to the event (its time or who it's for) brings it up again", (await findConflicts(moved, { only: [flag.event.id] })).flags.length === 1);
 }
 

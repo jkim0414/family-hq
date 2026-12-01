@@ -4,6 +4,7 @@ import { freshCalendar } from "../_lib/calsync.js";
 import { json } from "../_lib/http.js";
 import { requireUser } from "../_lib/auth.js";
 import { canSee, canSeeArtifact, isParent } from "../_lib/privacy.js";
+import { familyContacts } from "../_lib/notify.js";
 import { onCalendar, awaitingDecision } from "../../src/data/invites.js";
 
 const todayPT = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -47,6 +48,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       suggestions: parent ? state.suggestions : [], // calendar/roster changes for a parent to confirm
       v,
       me: { id: user.id, name: user.name, role: user.role },
+      family: familyContacts(), // the household's own numbers and emails, for the Household page
       comms: mine(state.comms).map(({ raw, ...c }) => ({ ...c, hasRaw: !!raw })),
       profile: { ...state.profile, facts: mine(state.profile.facts) },
       actions: ours(state.actions).map((a) => {

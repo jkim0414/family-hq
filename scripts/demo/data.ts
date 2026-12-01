@@ -81,6 +81,12 @@ export const audit = [
   { id: "au2", at: T(-1, "16:22"), kind: "executed", summary: "Filed Maya's birthday party + 2 to-dos", by: "hq" },
 ];
 
+export const family = [
+  { id: "alex", name: "Alex Carter", relation: "Dad", phone: "+15555550101", email: "alex@example.com" },
+  { id: "sam", name: "Sam Carter", relation: "Mom", phone: "+15555550102", email: "sam@example.com" },
+  { id: "grandma", name: "Grandma (Pat Lane)", relation: "Sam's mom", phone: "+15555550103", email: "grandma@example.com" },
+];
+
 export const profile = {
   sections: [
     { key: "allergies", title: "Allergies & medical", body: "Theo: sesame allergy. Always read the allergen statement before buying food." },

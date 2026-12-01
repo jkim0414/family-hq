@@ -143,7 +143,7 @@ Choose a from/to range tight enough to match the intended events. Only set comma
 RECONCILIATION: the message may include an "EXISTING EVENTS" list (id | date time | title @ location). When the input is AUTHORITATIVE for those events — an official schedule, a correction/cancellation notice, or the user says the attachment is correct — reconcile instead of blindly adding:
 - An item in the input that matches an existing event but with different details (time, field, title, date) → emit an entry in "updates" with that event's id and ONLY the changed fields. Matching is fuzzy: same activity around the same date (e.g. a generic "T-Ball Game" on 6/18 matches the official 6/18 game even if titled differently).
 - An item in the input with NO existing event → a new entry in "events" as usual.
-- An existing event clearly belonging to the schedule's scope but absent from the authoritative input (or explicitly cancelled) → emit in "deletes" with the id and a one-line reason. Scope matters: only delete events the input is authoritative ABOUT (don't delete an unrelated dentist appointment because a sports schedule omits it). Practices/recurring routines are NOT in scope of a games-only schedule.
+- An existing event clearly belonging to the schedule's scope but absent from the authoritative input (or explicitly cancelled) → emit in "deletes" with the id and a one-line reason. A cancelled event is a delete, even if they hope to reschedule — not an update marking it cancelled; the new date is filed when it's announced. Scope matters: only delete events the input is authoritative ABOUT (don't delete an unrelated dentist appointment because a sports schedule omits it). Practices/recurring routines are NOT in scope of a games-only schedule.
 - Never create a new event AND an update for the same input row — pick one.
 - The organizer's own word beats what's filed: when the message (a principal's or teacher's newsletter, the host's note, the league) states a time, end time, or place for an event already in EXISTING EVENTS and it differs — even by a few minutes, or it adds an end time — emit an update with the stated values. Filed times are often a parent's estimate. Put timing notes that matter ("wrap up promptly", "families off campus before the drill") in prep.
 
@@ -319,7 +319,7 @@ const TOOL: Anthropic.Tool = {
       updates: {
         type: "array",
         description:
-          "Corrections to EXISTING EVENTS listed in the context, when the input is authoritative (an official schedule, a correction notice, 'the PDF is correct'). Match by the context event's id. Only include fields that change. Usually empty.",
+          "Corrections to EXISTING EVENTS listed in the context, when the input is authoritative (an official schedule, a correction notice, 'the PDF is correct'). Match by the context event's id. Only include fields that change. An event that's called off goes in deletes, not here (never retitle or note it as cancelled). Usually empty.",
         items: {
           type: "object",
           properties: {
@@ -342,7 +342,7 @@ const TOOL: Anthropic.Tool = {
       deletes: {
         type: "array",
         description:
-          "EXISTING EVENTS (by id from context) that should NOT exist per the authoritative input — e.g. a game not on the official schedule, a cancelled event, a duplicate. These are queued for the parents to confirm, so be precise but not timid. Usually empty.",
+          "EXISTING EVENTS (by id from context) that should NOT exist per the authoritative input — e.g. a game not on the official schedule, a cancelled event, a duplicate. Each is checked against the message before anything comes off the calendar, so be precise but not timid. Usually empty.",
         items: {
           type: "object",
           properties: {
@@ -396,7 +396,7 @@ export async function classify(input: {
   const content: Anthropic.ContentBlockParam[] = [
     {
       type: "text",
-      text: `Received at: ${input.receivedAt}
+      text: `Received at: ${receivedLocal(input.receivedAt)}
 From: ${input.from}
 Subject: ${input.subject}
 ${input.context ? input.context + "\n" : ""}
@@ -456,6 +456,20 @@ ${input.text}${note}`,
   return c;
 }
 
+/**
+ * When a message arrived, as the family's clock read: "tomorrow" in an evening email means the day
+ * after that evening, which a UTC timestamp (already the next day) gets wrong.
+ */
+export function receivedLocal(iso: string): string {
+  const d = new Date(iso);
+  // (A value with no zone is already a local wall time.)
+  if (Number.isNaN(d.getTime()) || !/(Z|[+-]\d\d:?\d\d)$/.test(iso)) return iso;
+  const day = d.toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", weekday: "long" });
+  const date = d.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const time = d.toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" });
+  return `${day} ${date}, ${time} Pacific time`;
+}
+
 /** Is this HH:mm time actually written in the text? ("10:00", "10am", "10 a.m.", "at 10", "9–10am", "noon") */
 export function timeStated(text: string, hhmm: string): boolean {
   const [h, m] = hhmm.split(":").map(Number);
@@ -463,7 +477,8 @@ export function timeStated(text: string, hhmm: string): boolean {
   // Dates aren't times: "Oct 10", "10/24", "the 10th".
   const t = text
     .toLowerCase()
-    .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b/g, " ")
+    // (A whole month name, and not the hour of a time: "Maya 3:30" and "December\n6:30 PM" keep their times.)
+    .replace(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?[ \t]+\d{1,2}\b(?!:)/g, " ")
     .replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, " ");
   const h12 = ((h + 11) % 12) + 1;
   const mm = String(m).padStart(2, "0");

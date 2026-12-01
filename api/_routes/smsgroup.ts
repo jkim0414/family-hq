@@ -99,9 +99,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // A tapback (`Liked “…”`) goes on the message it quotes; only a 👍 on Kimi's latest offer gets a reply.
         const tap = parseReactionText(text);
         if (tap) {
-          const { reply } = await withThread(() => handleReaction(thread, who, "group", tap));
+          const { reply, matched } = await withThread(() => handleReaction(thread, who, "group", tap));
           if (reply) await sendGroup(thread, reply);
-          return;
+          // (Quotes nothing anyone here said: it's a message that happens to start like a tapback.)
+          if (matched) return;
         }
 
         const media = body.Media && body.Media !== "[]" ? body.Media : "";

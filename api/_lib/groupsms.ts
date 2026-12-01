@@ -220,7 +220,7 @@ export async function fetchGroupMedia(chatServiceSid: string, mediaJson: string)
  * So look in the group for the same sender and words in the last two minutes (retrying briefly,
  * since the group copy can land a moment later).
  */
-export async function postedToGroup(from: string, text: string, who?: Member | null): Promise<boolean> {
+export async function postedToGroup(from: string, text: string, who?: Member | null, smsId = ""): Promise<boolean> {
   const all = await getGroups();
   const sids = Object.keys(all).filter((t) => !who || (threadMembers(t) || []).includes(who)).map((t) => all[t].sid);
   if (!sids.length) return false;
@@ -229,11 +229,18 @@ export async function postedToGroup(from: string, text: string, who?: Member | n
   for (let i = 0; i < 4; i++) {
     if (i) await new Promise((r) => setTimeout(r, 2000));
     for (const sid of sids) {
-      const r = await tw<{ messages?: { author?: string; body?: string | null; date_created?: string }[] }>(`/Conversations/${sid}/Messages?Order=desc&PageSize=10`).catch(() => null);
-      const hit = r?.messages?.some(
+      const r = await tw<{ messages?: { sid?: string; author?: string; body?: string | null; date_created?: string }[] }>(`/Conversations/${sid}/Messages?Order=desc&PageSize=10`).catch(() => null);
+      const hits = (r?.messages || []).filter(
         (m) => digits(m.author || "") === digits(from) && Date.now() - Date.parse(m.date_created || "") < 120_000 && norm(m.body || "") === norm(text)
       );
-      if (hit) return true;
+      // Each group message accounts for one copy here, once: "ok" said in the group and then
+      // texted to Kimi privately a minute later is two messages, and the private one is hers to answer.
+      // (smsId: Twilio delivering the same copy a second time is still that copy.)
+      for (const m of hits) {
+        if (!m.sid) return true;
+        if (await redis.set(`grp_copy:${m.sid}`, smsId || "1", { nx: true, ex: 600 })) return true;
+        if (smsId && (await redis.get<string>(`grp_copy:${m.sid}`)) === smsId) return true;
+      }
     }
   }
   return false;

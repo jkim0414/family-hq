@@ -20,7 +20,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const e = r.events[0];
     if (!e) return json(res, 404, { error: "not found" });
     if (going && (e.invite?.rsvp || e.invite?.rsvpBy)) {
-      const t: Todo = { id: `todo-${e.id}-rsvp`, title: `RSVP to ${e.title}`, detail: e.invite.rsvp ? `${e.invite.rsvp} (or ask Kimi to)` : "Or ask Kimi to.", due: e.invite.rsvpBy, priority: "normal", owner: [user.id], people: e.people, done: false, source: e.source, commId: e.commId };
+      const t: Todo = { id: `todo-${e.id}-rsvp`, title: `RSVP to ${e.title}`, detail: e.invite.rsvp ? `${e.invite.rsvp} (or ask Kimi to)` : "Or ask Kimi to.", due: e.invite.rsvpBy, priority: "normal", owner: [user.id], people: e.people, done: false, source: e.source, commId: e.commId, ...(e.privateTo ? { privateTo: e.privateTo } : {}), ...(e.audience ? { audience: e.audience } : {}) }; // as private as the invitation
       await appendItems("todos", [t]);
     }
     json(res, 200, { ok: true, status: e.invite?.status, todos: r.todos.length });

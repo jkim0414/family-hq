@@ -42,7 +42,7 @@ try {
   const after = await db.getTask(id);
   const tools = (after?.log || []).filter((e) => e.kind === "tool").map((e) => e.text.split(":")[0]);
   check("Kimi asks for a takeover instead of solving it", !!after?.takeover && tools.includes("request_takeover"), tools.join(", "));
-  check("the task waits (browser released meanwhile)", after?.status === "waiting" && !after?.browserSessionId);
+  check("the task waits, its browser left open on that page", after?.status === "waiting" && !!after?.browserSessionId && !!after?.browserHoldUntil && (await web.sessionRunning(after.browserSessionId)));
   const posted = ((await db.getTaskMeta(parent))?.log || []).map((e) => e.text).join("\n");
   check("the link is posted in the chat it came from", /\/takeover\/[A-Za-z0-9_-]{20,}/.test(posted), posted.slice(0, 160));
   const token = after!.takeover!.token;
@@ -53,7 +53,7 @@ try {
   check("a wrong link says expired", bad.status === 404);
   const open = await call(alex, { query: { token } });
   sessionId = (await db.getTask(id))?.takeover?.sessionId;
-  check("opening it starts a live browser at that page", open.status === 200 && /<iframe src="https:\/\/[^"]*browserbase/.test(open.body) && !!sessionId && (await web.sessionRunning(sessionId)), `HTTP ${open.status}`);
+  check("opening it shows the very browser Kimi was in", open.status === 200 && /<iframe src="https:\/\/[^"]*browserbase/.test(open.body) && !!sessionId && sessionId === after?.browserSessionId && (await web.sessionRunning(sessionId)), `HTTP ${open.status}`);
   const again = await call(alex, { query: { token } });
   check("opening it again reuses the same browser", again.status === 200 && (await db.getTask(id))?.takeover?.sessionId === sessionId);
 

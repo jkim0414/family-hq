@@ -2,6 +2,7 @@ import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import { htmlToText } from "../../src/data/text.js";
 import { extractLinks, type Link } from "./links.js";
+import { localSkip } from "./sandbox.js";
 
 export interface Attachment {
   kind: "image" | "pdf";
@@ -310,6 +311,8 @@ export async function fetchRecent(
 // Mark specific UIDs as \Seen (called after they're successfully processed).
 export async function markSeen(uids: number[]): Promise<void> {
   if (!uids.length) return;
+  // A local run never marks the family's real inbox: the deployed job only reads unseen mail.
+  if (localSkip("marking mail as read")) return;
   const user = process.env.IMAP_USER;
   const pass = process.env.IMAP_PASS;
   if (!user || !pass) throw new Error("Missing IMAP_USER/IMAP_PASS");

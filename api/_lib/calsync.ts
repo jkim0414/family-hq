@@ -1,5 +1,5 @@
-import { listCalendarEvents, calendarEventGone } from "./calendar.js";
-import { toHomeZone } from "../../src/data/tz.js";
+import { listCalendarEvents, calendarEventNow } from "./calendar.js";
+import { toHomeZone, HOME_TZ } from "../../src/data/tz.js";
 import { classify, profileContext } from "./classify.js";
 import { appendItems, getCollection, setCollection, getProfile, getCalVersions, setCalVersions, removeItems, redis } from "./db.js";
 import { CONFIG } from "../../src/data/config.js";
@@ -260,7 +260,22 @@ export async function importCalendarEvents(opts?: { dryRun?: boolean; /** Edits 
     .filter((e) => e.gcalId && !seen.has(e.gcalId) && e.date >= from && e.date < to)
     .slice(0, 15);
   const gone: string[] = [];
-  for (const e of missing) if (await calendarEventGone(e.gcalId!)) gone.push(e.id);
+  for (const e of missing) {
+    const now = await calendarEventNow(e.gcalId!);
+    if (now?.gone) gone.push(e.id);
+    else if (now && !e.seriesId) {
+      // Still on Google Calendar, but not in the days just read: a parent moved it out of this
+      // window (an appointment dragged a few months out). The calendar's version wins, as for any
+      // edit made there, so the app, the morning text and the leave-by alert follow it.
+      const z = toHomeZone({ ...e, allDay: !!e.allDay });
+      if (z.date !== now.date || (z.start || "") !== (now.start || "")) {
+        Object.assign(e, { title: now.title, date: now.date, start: now.start, end: now.end, endDate: now.endDate, allDay: now.allDay, location: now.location ?? e.location, startTz: now.allDay ? undefined : HOME_TZ, endTz: now.allDay ? undefined : HOME_TZ });
+        changedMirrors.push(e);
+        result.updated++;
+        result.preview!.push({ title: e.title, date: e.date, people: e.people || [], todos: [], action: "updated (moved in Google Calendar)" });
+      }
+    }
+  }
   result.removed = gone.length;
   for (const id of gone) {
     const e = existingEvents.find((x) => x.id === id)!;

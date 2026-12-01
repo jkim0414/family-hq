@@ -8,6 +8,7 @@ import { NeedsYou } from "../components/NeedsYou";
 import { EventCard } from "../components/EventCard";
 import { TodoItem } from "../components/TodoItem";
 import { EventEditor, TodoEditor } from "../components/editors";
+import { HOME_TZ } from "../data/tz";
 import type { CalEvent, Todo } from "../data/types";
 
 // The briefing: what needs a decision, then today, tomorrow, and the rest of
@@ -31,10 +32,10 @@ export default function Home() {
     if (!caregiver) return [];
     const end = addDays(today, 7);
     return data.events
-      .filter((e) => e.date >= today && e.date < end && [...(e.owner || []), ...(e.people || [])].some(isMe))
+      .filter((e) => (e.endDate || e.date) >= today && e.date < end && [...(e.owner || []), ...(e.people || [])].some(isMe))
       .sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")));
   }, [data.events, today, caregiver]);
-  const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const dateLine = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: HOME_TZ });
 
   const renderItem = (it: AgendaItem) =>
     it.kind === "event" ? (

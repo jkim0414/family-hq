@@ -1,7 +1,7 @@
 import type { CalEvent, Invite, Todo } from "../../src/data/types";
 import type { Classification } from "./classify.js";
-import { getCollection, setCollection, appendItems } from "./db.js";
-import { createCalendarEvent } from "./calendar.js";
+import { getCollection, setCollection, appendItems, removeItems } from "./db.js";
+import { createCalendarEvent, deleteCalendarEvent } from "./calendar.js";
 import { onSharedCalendar } from "./privacy.js";
 import { adjustPrepDue } from "./util.js";
 
@@ -84,10 +84,21 @@ export async function decideInvitations(ids: string[], going: boolean, by: strin
   const events = await getCollection("events");
   const picked = events.filter((e) => ids.includes(e.id) && e.invite && (!opts.visible || opts.visible(e)));
   const made: Todo[] = [];
+  const dropPrep: string[] = [];
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
   for (const e of picked) {
+    const wasYes = e.invite!.status === "yes";
     e.invite = { ...e.invite!, status: going ? "yes" : "no", decidedBy: by, decidedAt: new Date().toISOString(), ...(going && opts.who?.length ? { going: opts.who } : {}) };
-    if (!going) continue;
+    if (!going) {
+      // A yes changed to a no ("actually we can't make it"): it comes back off the calendar (the
+      // other parent is a guest on it there), and its prep that's still open has nothing to prep for.
+      if (wasYes && e.gcalId) {
+        await deleteCalendarEvent(e.gcalId).catch((err) => console.error("calendar removal after no failed", err));
+        e.gcalId = undefined;
+      }
+      if (wasYes) dropPrep.push(e.id);
+      continue;
+    }
     (e.invite.heldTodos || []).forEach((h, i) => {
       // Prep for a party in two days can't be due last week: no earlier than today.
       made.push(adjustPrepDue({ id: `todo-${e.id}-h${i}`, title: h.title, detail: h.detail, due: h.due && h.due < today ? today : h.due, priority: h.priority, owner: h.owner?.length ? h.owner : ["alex", "sam"], people: h.people?.length ? h.people : e.people, done: false, source: e.source, commId: e.commId, ...(e.privateTo ? { privateTo: e.privateTo } : {}), ...(e.audience ? { audience: e.audience } : {}) }, [e.date]));
@@ -104,6 +115,10 @@ export async function decideInvitations(ids: string[], going: boolean, by: strin
   }
   if (picked.length) await setCollection("events", events);
   if (made.length) await appendItems("todos", made);
+  if (dropPrep.length) {
+    const open = (await getCollection("todos")).filter((t) => !t.done && dropPrep.some((id) => t.id.startsWith(`todo-${id}-h`) || t.id === `todo-${id}-rsvp`));
+    if (open.length) await removeItems("todos", open.map((t) => t.id));
+  }
   return { events: picked, todos: made };
 }
 

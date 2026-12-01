@@ -196,6 +196,22 @@ Set **`WEATHER_LAT`** and **`WEATHER_LON`** to your home's coordinates. Forecast
 National Weather Service, so this works in the US only. Drive times and leave-by alerts need no
 key; set `TRAVEL_VIEWBOX` (a `minLon,maxLat,maxLon,minLat` box around home; see `.env.local.example`) so place lookups stay near home.
 
+## Alexa (optional)
+
+Talk to Kimi through an Echo. This is a private skill on your own Amazon account (it stays in
+development mode and is never published), and it needs texting set up first.
+
+1. In the [Alexa developer console](https://developer.amazon.com/alexa/console/ask), create a
+   custom skill with your own hosting. In its JSON editor, paste
+   `alexa/interaction-model.en-US.json` (change `invocationName` to what you want to say after
+   "Alexa, ask …"), then save and build the model.
+2. Set the skill's HTTPS endpoint to `<APP_URL>/api/alexa`, with the certificate option for a
+   subdomain of a domain that has a wildcard certificate (that's what `*.vercel.app` is).
+3. Set **`ALEXA_SKILL_ID`** to the skill's ID and redeploy.
+4. In the Alexa app, set up Voice ID for each parent. The first time a parent talks to the skill,
+   Alexa reads out a 4-digit code; texting Kimi "Alexa" and that code links their voice. Only
+   linked parents get answers.
+
 ## Checking it all
 
 Sign in, open **Kimi tab → Setup**, and work down anything still marked off. Then say hi to Kimi

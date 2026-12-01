@@ -97,10 +97,14 @@ export function extractLinks(text: string, html?: string): Link[] {
   return out;
 }
 
+const ANSWER_RE = /^(?:(?:yes|no|maybe)(?:[,.!]|$)|(?:accept|decline|going|not going|attending|not attending|can'?t (?:go|make it|attend)|will attend|won'?t attend|i'?ll be there|count (?:me|us) in|confirm|cancel|reschedule)\b.{0,24}$)/i;
+
 /** The subset worth fetching, most promising first. */
 export function pickLinks(links: Link[], max = MAX_LINKS): Link[] {
   const scored = links
-    .filter((l) => !SKIP_RE.test(l.url) && !SKIP_RE.test(l.label))
+    // Never a button that IS an answer ("Yes", "Decline", "Confirm appointment"): opening one can
+    // record it, and the family's answer is theirs to give.
+    .filter((l) => !SKIP_RE.test(l.url) && !SKIP_RE.test(l.label) && !ANSWER_RE.test(l.label.trim()))
     .map((l) => ({ l, score: (WANT_RE.test(l.label) ? 2 : 0) + (WANT_RE.test(l.url) ? 1 : 0) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score);

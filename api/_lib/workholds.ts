@@ -84,6 +84,7 @@ export async function syncWorkHolds(events: CalEvent[], opts: { only?: string[] 
       return { summary: holdTitle(e), start: { dateTime: w.from.toISOString() }, end: { dateTime: w.to.toISOString() } };
     };
     const changes: Record<string, HoldRec | null> = {};
+    const announce: string[] = []; // new holds the morning text may mention
 
     // Holds already placed: keep in step, or take down.
     for (const [id, rec] of Object.entries(held)) {
@@ -134,15 +135,18 @@ export async function syncWorkHolds(events: CalEvent[], opts: { only?: string[] 
       const s = utcToWall(new Date(b.start.dateTime), HOME_TZ), en = utcToWall(new Date(b.end.dateTime), HOME_TZ);
       const line = `${b.summary}, ${new Date(`${s.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "numeric", day: "numeric", timeZone: "UTC" })} ${fmt12(s.time)}–${fmt12(en.time)}`;
       out.placed.push(line);
+      // The morning text goes to both parents: a hold for something one of them is keeping
+      // private (a surprise) is theirs to see on their own calendar, never listed there.
+      if (!e.privateTo && !e.audience) announce.push(line);
     }
 
     const sets = Object.fromEntries(Object.entries(changes).filter(([, v]) => v)) as Record<string, HoldRec>;
     const gone = Object.keys(changes).filter((k) => !changes[k]);
     if (Object.keys(sets).length) await redis.hset(holdsKey(p), sets);
     if (gone.length) await redis.hdel(holdsKey(p), ...gone);
-    if (out.placed.length) {
+    if (announce.length) {
       const prev = ((await redis.get<string[]>(newKey(p))) || []).slice(-20);
-      await redis.set(newKey(p), [...prev, ...out.placed]);
+      await redis.set(newKey(p), [...prev, ...announce]);
     }
   }
   return out;

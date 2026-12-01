@@ -4,7 +4,7 @@ import { sendEmail } from "./email.js";
 import { userById } from "./auth.js";
 import { pushConfigured, sendPush } from "./push.js";
 import { redis } from "./db.js";
-import type { Channel, Member } from "../../src/data/types";
+import type { Channel, FamilyContact, Member } from "../../src/data/types";
 import { sendGroup } from "./groupsms.js";
 
 // Outbound delivery for the assistant's proactive messages: SMS via Twilio when
@@ -25,6 +25,26 @@ export function phoneFor(userId: Member): string {
 
 /** Members Kimi may text: the parents, and the caregiver when her texting is on (config sms: true). */
 export const textable = (id: Member): boolean => id !== "grandma" || CONFIG.caregivers.grandma.sms;
+
+/** A US number the way people write it: "+15551234567" → "(555) 123-4567". */
+export const usPhone = (raw: string): string => {
+  const d = raw.replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : raw;
+};
+
+/**
+ * The household's own contact details, from config: the one place they live. Kimi reads them in
+ * her instructions and the Household page shows them, so they're never kept as household facts.
+ */
+export function familyContacts(): FamilyContact[] {
+  const { alex, sam } = CONFIG.parents;
+  const g = CONFIG.caregivers.grandma;
+  return [
+    { id: "alex", name: alex.name, relation: "Dad", phone: alex.phone, email: alex.email },
+    { id: "sam", name: sam.name, relation: "Mom", phone: sam.phone, email: sam.email },
+    { id: "grandma", name: `${g.callMe} (${g.name})`, relation: "Sam's mom", phone: g.phone, email: g.email },
+  ];
+}
 
 /** Map an inbound phone number (any formatting) to a member Kimi texts with (null for anyone else). */
 export function userForPhone(raw: string): Member | null {

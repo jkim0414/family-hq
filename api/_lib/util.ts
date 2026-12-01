@@ -64,6 +64,11 @@ export function titlesSimilar(a: string, b: string): boolean {
   return true;
 }
 
+/** Whole days from one YYYY-MM-DD to another. */
+export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86400000);
+/** A YYYY-MM-DD moved by whole days. */
+export const shiftDate = (date: string, days: number): string => new Date(Date.parse(`${date}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
+
 /** Start times (HH:mm) more than 15 minutes apart: two different things, whatever the titles. */
 export function startsDiffer(a?: string, b?: string): boolean {
   if (!a || !b) return false;
@@ -73,10 +78,16 @@ export function startsDiffer(a?: string, b?: string): boolean {
 
 /** Same calendar day + similar title (+ about the same start, when both have one) → the same event. */
 export function eventsSimilar(
-  a: { date: string; title: string; endDate?: string; start?: string },
-  b: { date: string; title: string; endDate?: string; start?: string }
+  a: { date: string; title: string; endDate?: string; start?: string; people?: string[] },
+  b: { date: string; title: string; endDate?: string; start?: string; people?: string[] }
 ): boolean {
   if (!titlesSimilar(a.title, b.title)) return false;
+  // Each is named for a different person it's for ("Max's Class Picnic" for Max,
+  // "Theo's Class Picnic" for Theo): two events, however alike the rest of the title.
+  // (One event filed for one kid and mentioned again for the other, with no name in its title, is
+  // still one event.)
+  const namesOwn = (x: typeof a, y: typeof a) => { const t = tokens(x.title); return (x.people || []).some((p) => !(y.people || []).includes(p) && t.has(p.toLowerCase())); };
+  if (namesOwn(a, b) && namesOwn(b, a)) return false;
   if (startsDiffer(a.start, b.start)) return false;
   if (a.date === b.date) return true;
   // A day inside a span is the same thing ("Thanksgiving Break" Nov 23–27 vs a single "Thanksgiving
@@ -119,6 +130,10 @@ export function commsDuplicate(a: CommLike, b: CommLike): boolean {
  * a re-send that omits a field doesn't wipe it.
  */
 export function mergeEventDetails(target: any, src: any): void {
+  // A span (a break, a trip) and a new date that doesn't restate its end:
+  const span = !!target.endDate && target.endDate > target.date;
+  const within = span && src.endDate === undefined && !!src.date && src.date >= target.date && src.date <= target.endDate;
+  const moved = span && src.endDate === undefined && !!src.date && !within;
   if (src.title) target.title = src.title;
   if (typeof src.allDay === "boolean") target.allDay = src.allDay;
   if (src.start !== undefined) target.start = src.start;
@@ -128,7 +143,10 @@ export function mergeEventDetails(target: any, src: any): void {
   if (src.endTz !== undefined) target.endTz = src.endTz;
   if (src.location !== undefined) target.location = src.location;
   if (src.prep !== undefined) target.prep = src.prep;
-  if (src.date) target.date = src.date;
+  // …a mention of one day inside it ("no school Wednesday" during a two-week break) leaves the
+  // span alone; a move to other dates takes its last day along by the same number of days.
+  if (moved) target.endDate = shiftDate(target.endDate, daysBetween(target.date, src.date));
+  if (src.date && !within) target.date = src.date;
   // Another message about the same event adds who it's for (one class's reminder for an event
   // already filed for two kids doesn't take the other one off it).
   if (src.people?.length) target.people = [...new Set([...(target.people || []), ...src.people])];

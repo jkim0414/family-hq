@@ -17,7 +17,9 @@ import { ensureGroups } from "../_lib/groupsms.js";
 import { outwardEnabled } from "../_lib/sandbox.js";
 
 // Senders that are infrastructure noise, never school comms.
-const SKIP_SENDERS = [/accounts\.google\.com/i, /no-?reply@google/i, /mailer-daemon/i];
+// (Google's own account notices only: a sign-up sheet someone shares, or a form's receipt, comes
+// from a …-noreply@google.com address and is real mail.)
+const SKIP_SENDERS = [/accounts\.google\.com/i, /(^|[<\s"])no-?reply@google\.com/i, /mailer-daemon/i];
 
 // GET/POST /api/ingest (Authorization: Bearer CRON_SECRET) — the heartbeat (cron-job.org, every minute):
 // resume agent tasks, mirror the calendar, file new mail from the forwarding

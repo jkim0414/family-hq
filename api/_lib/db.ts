@@ -184,6 +184,8 @@ export async function appendItems<K extends Collection>(name: K, items: AppState
   await ensureMigrated([name]);
   const xs = (items as unknown as Item[]).filter((x) => x?.id);
   if (!xs.length) return;
+  // Every new to-do is added here, whoever made it (chat, mail, the calendar, an invitation).
+  if (name === "todos") for (const x of xs as (Item & { createdAt?: string })[]) x.createdAt ||= new Date().toISOString();
   await upsert(name, xs);
   await bumpStateVersion();
   if (name === "comms") await trimOldRaw().catch((e) => console.error("raw trim failed", e));

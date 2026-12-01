@@ -237,6 +237,7 @@ function ChatThread({ thread, threads, me: myId, onThread }: { thread: Thread; t
     sig.current = next;
     setLog(tlog);
     setStatus(tstatus);
+    if (tstatus !== "running") setNote((n) => (n?.kind === "info" ? null : n));
     setFiles(tfiles);
     setLoaded(true);
     cacheByThread[thread] = { log: tlog, status: tstatus, tasks: browserTasks, files: tfiles, sig: next };
@@ -276,7 +277,7 @@ function ChatThread({ thread, threads, me: myId, onThread }: { thread: Thread; t
   };
 
   const addFiles = async (files: File[]) => {
-    const { atts: more, error } = await encodeFiles(files.filter(isAttachable));
+    const { atts: more, error } = await encodeFiles(files.filter(isAttachable), atts);
     if (error) setNote({ text: error, kind: "error" });
     if (more.length) setAtts((prev) => [...prev, ...more].slice(0, MAX_ATTACHMENTS));
   };
@@ -288,7 +289,8 @@ function ChatThread({ thread, threads, me: myId, onThread }: { thread: Thread; t
     setNote(null);
     setText("");
     setAtts([]);
-    setLog((l) => [...l, { at: new Date().toISOString(), kind: "user", who: "You", text: `${message}${sending.length ? `\n📎 ${sending.length} attachment${sending.length > 1 ? "s" : ""}` : ""}` }]);
+    const mine: TaskLogEntry = { at: new Date().toISOString(), kind: "user", who: "You", text: `${message}${sending.length ? `\n📎 ${sending.length} attachment${sending.length > 1 ? "s" : ""}` : ""}` };
+    setLog((l) => [...l, mine]);
     try {
       const r = await fetch("/api/chat", {
         method: "POST",
@@ -297,7 +299,11 @@ function ChatThread({ thread, threads, me: myId, onThread }: { thread: Thread; t
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) {
-        setNote({ text: j.error || "Something went wrong — try again.", kind: "error" });
+        // It didn't go: take the bubble back and return the words and attachments to the box.
+        setLog((l) => l.filter((e) => e !== mine));
+        setText((t) => t || message);
+        setAtts((a) => (a.length ? a : sending));
+        setNote({ text: j.error || (r.status === 413 ? "Those attachments are too big to send together — try fewer." : "That didn't send — try again."), kind: "error" });
       } else if (j.log) {
         setLog(j.log);
         setStatus(j.status);
@@ -306,7 +312,17 @@ function ChatThread({ thread, threads, me: myId, onThread }: { thread: Thread; t
         load(true);
       }
     } catch {
-      setNote({ text: "Couldn't reach Kimi — check your connection.", kind: "error" });
+      // The connection dropped mid-request (or iOS paused the app): Kimi may still have the message.
+      // Look before saying it failed, so a resend doesn't deliver it twice.
+      const m = await fetch(`/api/tasks?id=${isPrivate ? "private" : thread}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const got = !!m?.task?.log?.some((e: TaskLogEntry) => e.kind === "user" && e.at >= mine.at.slice(0, 16) && message && e.text.includes(message.slice(0, 80)));
+      if (got) load(true);
+      else {
+        setLog((l) => l.filter((e) => e !== mine));
+        setText((t) => t || message);
+        setAtts((a) => (a.length ? a : sending));
+        setNote({ text: "Couldn't reach Kimi — check your connection.", kind: "error" });
+      }
     } finally {
       setBusy(false);
       input.current?.focus();

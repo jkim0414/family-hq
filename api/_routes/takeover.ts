@@ -11,8 +11,9 @@ import { memberName } from "../_lib/privacy.js";
 //                        get past a CAPTCHA Kimi can't. Signed-in, and only for whom it was sent to.
 // POST /api/takeover  { token, action: "done" | "cancel" }  hand the browser back to Kimi.
 //
-// The browser is started when the link is opened (nothing runs while it sits unopened): a fresh
-// session on Kimi's profile (signed in), at the page where she stopped. Kimi continues in it.
+// The person gets the very browser Kimi was in, on the page where she stopped (it's held open while
+// she waits), so a pop-up or a half-done checkout is still there. If that browser has since closed,
+// a fresh one on Kimi's profile (signed in) opens at that page's address. Kimi continues in it.
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -57,12 +58,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       (task.thread as Anthropic.MessageParam[]).push({ role: "user", content: `[${who} · took over the browser]\nI handled it ("${t.reason}"). Continue where you left off — you're in the same browser; browse_read first.` });
     } else {
       await releaseSession(t.sessionId).catch(() => {});
+      if (t.sessionId && t.sessionId === task.browserSessionId) {
+        task.browserSessionId = undefined;
+        task.browserHoldUntil = undefined;
+      }
       (task.thread as Anthropic.MessageParam[]).push({ role: "user", content: `[${who} · takeover]\nI'm not going to do this step now. Stop and report where things stand.` });
     }
     task.log.push({ at: new Date().toISOString(), kind: "user", who, text: done ? `Took over the browser and handled: ${t.reason}` : "Declined to take over." });
     task.takeover = undefined;
     task.waitingOn = undefined;
     task.followupNote = undefined;
+    task.activeSince = new Date().toISOString();
     task.status = "running";
     task.nextCheckAt = new Date().toISOString();
     await saveTask(task);
@@ -72,11 +78,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(200).send(page("Thanks", `<h1>${done ? "Thanks — Kimi's back on it ✨" : "Okay — Kimi will stop and report"}</h1><p class="sub">${done ? "She's continuing in the same browser and will message you when it's done (or if she needs anything else)." : "She'll tell you where things stand."}</p><div class="row"><a class="btn alt" href="/chat">Back to chat</a></div>`));
   }
 
-  // Start (or reuse) the browser they'll use, at the page where Kimi stopped.
-  if (!(await sessionRunning(t.sessionId))) {
-    t.sessionId = await openForHuman(t.url, 15);
-    await saveTask(task);
+  // The browser they'll use: the one Kimi left open on that page, else a new one at its address.
+  if (!(await sessionRunning(t.sessionId))) t.sessionId = (await sessionRunning(task.browserSessionId)) ? task.browserSessionId : await openForHuman(t.url, 15);
+  // They're here now: give them a full 15 minutes from this moment, however long the link sat
+  // unopened (the browser, Kimi's "nobody came" check, and the link itself all run to the same time).
+  const until = Date.now() + 15 * 60000;
+  if (!task.nextCheckAt || Date.parse(task.nextCheckAt) < until) {
+    task.nextCheckAt = new Date(until).toISOString();
+    if (task.browserHoldUntil) task.browserHoldUntil = task.nextCheckAt;
+    await redis.expire(`takeover:${token}`, 16 * 60).catch(() => {});
   }
+  await saveTask(task);
   const live = await liveViewUrl(t.sessionId!, 900);
   if (!live) return res.status(502).send(page("Couldn't open", `<h1>Couldn't open the browser</h1><p class="sub">Try the link again in a moment.</p>`));
   const form = (action: string, label: string, cls: string) => `<form method="post" action="/api/takeover" style="margin:0"><input type="hidden" name="token" value="${esc(token)}"><input type="hidden" name="action" value="${action}"><button class="${cls}">${label}</button></form>`;

@@ -9,6 +9,7 @@ import { privateThreadId, isParent } from "../_lib/privacy.js";
 import { pendingFor, pickPending, decideAction } from "../_lib/actions.js";
 import { parseReactionText } from "../_lib/reactions.js";
 import { handleReaction } from "../_lib/tapbacks.js";
+import { claimAlexaCode } from "../_lib/alexa.js";
 
 // POST /api/sms — Twilio inbound-message webhook for one-on-one texts. Each parent's texts
 // land on their private "Just me" thread and the reply is texted back. (The family group
@@ -58,7 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const word = text.toUpperCase().replace(/[^A-Z]/g, "");
 
   // A family group text also arrives here; the group handler (smsgroup.ts) answers it there.
-  if (!["START", "UNSTOP", "Y"].includes(word) && (await postedToGroup(from, text, who))) return twiml(res);
+  if (!["START", "UNSTOP", "Y"].includes(word) && (await postedToGroup(from, text, who, String(body.MessageSid || body.SmsSid || "")))) return twiml(res);
   if (OPT_OUT_WORDS.includes(word)) {
     await setSmsOptIn(who, "stopped");
     waitUntil(closeGroupAfterStop(who));
@@ -106,8 +107,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     waitUntil(
       (async () => {
         try {
-          const { reply } = await handleReaction(privateThreadId(who), who, "sms", tap);
+          const { reply, matched } = await handleReaction(privateThreadId(who), who, "sms", tap);
           if (reply) await sendSms(from, reply);
+          // It read like a tapback but quotes nothing Kimi or they said ('Loved "the aquarium", can
+          // we go again Saturday?'): it's a message, and she answers it.
+          if (!matched) {
+            const r = await converse(privateThreadId(who), who, "sms", text, Date.now() + 200_000);
+            if (r.reply) await sendSms(from, r.reply);
+          }
         } catch (e) {
           console.error("sms reaction failed", e);
         }
@@ -136,6 +143,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     );
     return twiml(res);
   }
+
+  // "Alexa 4821": linking the voice Alexa just heard to this parent (api/_lib/alexa.ts).
+  const linked = await claimAlexaCode(who, text);
+  if (linked) return twiml(res, `<Message>${xml(smsBody(linked))}</Message>`);
 
   // Approval shortcut: "APPROVE" / "DECLINE" acts on the most recent pending
   // proposal without waking the agent. Fast enough to answer inline. ("Cancel" is

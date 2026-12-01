@@ -53,6 +53,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!item.id) item.id = genId(collection.slice(0, 4));
       const prior = list.find((x) => x.id === item.id);
       if (prior && (prior as { gcalId?: string }).gcalId) item.gcalId = (prior as { gcalId?: string }).gcalId;
+      // When a to-do was added is the server's to say (a new one typed into the app: now).
+      if (collection === "todos") item.createdAt = prior ? (prior as { createdAt?: string }).createdAt : new Date().toISOString();
       if (prior && !mine(prior)) return json(res, 404, { error: "not found" });
       if (item.privateTo && item.privateTo !== user.id) return json(res, 400, { error: "can only make items private to yourself" });
       if (item.audience && !(Array.isArray(item.audience) && item.audience.includes(user.id))) return json(res, 400, { error: "bad audience" });

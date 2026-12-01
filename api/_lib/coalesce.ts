@@ -20,6 +20,9 @@ export async function coalesce(key: string, text: string, waitMs = WAIT_MS): Pro
   await new Promise((r) => setTimeout(r, waitMs));
   if ((await redis.get<string>(`${list}:last`)) !== id) return null; // a later piece carries this one
   const raw = ((await redis.lrange(list, 0, -1)) || []) as unknown[];
+  // Nothing left: the piece before this one checked just as this one was arriving, and already
+  // carried both. Answering again would answer this piece twice.
+  if (!raw.length) return null;
   await redis.del(list);
   const pieces = raw
     .map((x) => (typeof x === "string" ? (JSON.parse(x) as { text: string; at: number }) : (x as { text: string; at: number })))

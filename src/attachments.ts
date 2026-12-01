@@ -11,6 +11,8 @@ export interface Att {
 export const MAX_ATTACHMENTS = 4;
 // Vercel's request-body limit is ~4.5MB; base64 inflates ~1.37×, so cap raw PDFs at 3MB.
 export const MAX_PDF_BYTES = 3 * 1024 * 1024;
+// …and everything in one message shares that limit (base64 characters, with room for the text).
+export const MAX_TOTAL_B64 = 4 * 1024 * 1024;
 
 // Downscale + re-encode an image File to keep uploads small (and cheap to classify).
 export function fileToImage(file: File): Promise<Att> {
@@ -57,18 +59,27 @@ export function fileToPdf(file: File): Promise<Att> {
 export const isAttachable = (f: File) => f.type.startsWith("image/") || f.type === "application/pdf";
 
 /** Encode a list of files; returns the attachments and any user-facing problem. */
-export async function encodeFiles(files: File[]): Promise<{ atts: Att[]; error?: string }> {
+export async function encodeFiles(files: File[], have: Att[] = []): Promise<{ atts: Att[]; error?: string }> {
   const atts: Att[] = [];
   let error: string | undefined;
+  let total = have.reduce((n, a) => n + a.data.length, 0);
   for (const f of files) {
-    if (f.type.startsWith("image/")) atts.push(await fileToImage(f));
+    let att: Att | null = null;
+    if (f.type.startsWith("image/")) att = await fileToImage(f);
     else if (f.type === "application/pdf") {
       if (f.size > MAX_PDF_BYTES) {
         error = `${f.name} is too big — PDFs up to 3 MB.`;
         continue;
       }
-      atts.push(await fileToPdf(f));
+      att = await fileToPdf(f);
     }
+    if (!att) continue;
+    if (total + att.data.length > MAX_TOTAL_B64) {
+      error = `${f.name || "That one"} won't fit in the same message — send it separately.`;
+      continue;
+    }
+    total += att.data.length;
+    atts.push(att);
   }
   return { atts, error };
 }

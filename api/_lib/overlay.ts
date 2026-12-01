@@ -8,7 +8,7 @@ import type { Redis } from "@upstash/redis";
 // Like sandbox.ts for texts, email, and calendar writes, but for the store itself.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const overlayOn = (): boolean => !process.env.VERCEL && process.env.LIVE_DATA !== "1";
+export const overlayOn = (): boolean => !(process.env.VERCEL && process.env.VERCEL_ENV !== "development") && process.env.LIVE_DATA !== "1";
 
 const TTL_S = 6 * 3600;
 const prefix = `ovl:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}:`;
@@ -74,6 +74,8 @@ export function withOverlay(raw: Redis): Redis {
     srem: (k: string, ...m: any[]) => write(k, (x) => (raw.srem as any)(x, ...m)),
     lrange: (k: string, a: number, b: number) => read(k, (x) => raw.lrange(x, a, b), []),
     rpush: (k: string, ...v: any[]) => write(k, (x) => (raw.rpush as any)(x, ...v)),
+    llen: (k: string) => read(k, (x) => raw.llen(x), 0),
+    lpop: (k: string) => write(k, (x) => raw.lpop(x)),
     zadd: (k: string, ...a: any[]) => write(k, (x) => (raw.zadd as any)(x, ...a)),
     zmscore: (k: string, ms: unknown[]) => read(k, (x) => (raw as any).zmscore(x, ms), ms.map(() => null)),
     zremrangebyscore: (k: string, a: number, b: number) => write(k, (x) => raw.zremrangebyscore(x, a, b)),

@@ -115,6 +115,10 @@ Theo, and Ava) is fictional.
   results reach her marked as untrusted. A scheduled run can't add household facts or new
   recurring tasks. A saved login fills only on its own site, and passport numbers only on
   airline and government sites. Pressing Enter can't submit a checkout without approval.
+- **Waits on the page.** When a site texts a parent a one-time code, or a form needs a detail
+  only they have, the job asks them and keeps its browser open on that page, so the answer is
+  used right there (a code is no good on a new page). The same while it waits for an approval.
+  Pages are read together with the frames inside them, such as a card issuer's verification box.
   Calendar invites from strangers aren't pulled in until someone accepts them, and an email
   changes a contact or pickup routine on its own only if it comes from a known school address.
 - **Private by construction.** Facts, filed messages, approvals, and files stay with the chat
@@ -161,6 +165,11 @@ Login is a 6-digit emailed code, parents only.
   group text through Twilio Conversations group MMS (`api/_lib/groupsms.ts`, `/api/sms/group`).
   Twilio also hands a group message to the one-on-one webhook, which drops it after finding
   it in the group.
+- **Alexa (optional):** `api/alexa.ts` is the endpoint of a private (development-mode) Alexa
+  custom skill, so a parent can talk to Kimi out loud. Every request's signature and certificate
+  chain are checked, and only a parent whose voice Alexa recognizes gets through. What's said goes
+  to that parent's own chat like a text; a reply that's ready within a few seconds is spoken, and
+  the exchange is texted to them either way.
 - **Weather / travel:** US National Weather Service; OpenStreetMap Nominatim + OSRM.
 
 ## Make it yours
@@ -217,7 +226,7 @@ it costs. Required: `ANTHROPIC_API_KEY`, the Upstash `KV_REST_API_URL` / `KV_RES
 `CRON_SECRET` plus an external every-minute heartbeat that calls `/api/ingest` (Vercel's Hobby
 cron is daily), `APP_URL`, the Google OAuth client, and an inbox for Kimi (`IMAP_USER` /
 `IMAP_PASS`; login codes come from it). Everything else (parents' Gmail, work calendars,
-Twilio, Browserbase, 1Password, web push, weather) is optional and turns on the matching
+Twilio, Browserbase, 1Password, web push, weather, Alexa) is optional and turns on the matching
 feature. Once you can sign in, **Kimi tab → Setup** shows what's on and links to the guide.
 `.env.local.example` lists every variable.
 

@@ -261,6 +261,18 @@ export interface Suggestion {
   notBefore?: string; // optional date gate (e.g. only show on/after first day)
 }
 
+/**
+ * A household member's own contact details (Alex, Sam, Grandma). They come from the app's
+ * configuration (the numbers Kimi texts), not from household facts or "People we rely on".
+ */
+export interface FamilyContact {
+  id: Member;
+  name: string;
+  relation: string;
+  phone: string;
+  email: string;
+}
+
 // Standing household facts an EA would know — drives proactive to-do inference.
 export interface ProfilePerson {
   id: string;
@@ -329,6 +341,8 @@ export interface Todo {
   done: boolean;
   source?: Source;
   commId?: string;
+  /** When it was added (ISO), stamped by the server. One with no due date is mentioned the morning after. */
+  createdAt?: string;
   /** Private to one parent (made in their "Just me" chat); absent = shared with the family. */
   privateTo?: Member;
   /** Visible only to these members (an item kept within a shared chat); absent = everyone it'd otherwise reach. */
@@ -353,6 +367,8 @@ export interface TaskLogEntry {
   kind: "user" | "assistant" | "tool" | "system";
   who?: string; // speaker name for user entries
   text: string;
+  /** Where a user message came from when it isn't its task's channel ("alexa": spoken to the family's Alexa). */
+  via?: "alexa";
   /** Tapback-style reactions (from the app, or a phone's "Liked “…”" text). Merged in when served. */
   reactions?: Reaction[];
 }
@@ -451,9 +467,15 @@ export interface Task {
   status: TaskStatus;
   kind?: "chat" | "browser"; // browser = background task driving a real browser
   browserSessionId?: string; // hosted browser session to reconnect to across cron ticks
-  waitingOn?: string; // action id when paused for a parent's approval
+  /** While the job waits on a person (a code, an approval), its browser stays open on the page until this time (ISO). */
+  browserHoldUntil?: string;
+  waitingOn?: string; // action id when paused for a parent's approval; "takeover"; "parent" (a question asked with ask_parent)
   approvedUntil?: string; // ISO — window during which irreversible clicks are allowed
   approvedFor?: string; // what the parent approved (the request_approval description)
+  /** What the job has asked approval for and not yet been answered; becomes approvedFor when granted. */
+  pendingApproval?: string;
+  /** When a person last set the job going (approved, answered, took over) — its give-up clock runs from here (ISO). */
+  activeSince?: string;
   /** The parent's own words that started this job (for the safety check). */
   parentRequest?: string;
   /** Why the safety check last blocked a step — shown to the parent with the next approval request. */

@@ -2,6 +2,7 @@ import { TravelCards } from "../components/TravelCards";
 import { Link } from "react-router-dom";
 import { useData } from "../dataStore";
 import { Card, PageHeader, SectionHeader } from "../components/ui";
+import { formatPhone } from "../store";
 import { DirectorySections } from "../components/DirectorySections";
 import { HouseholdProfile } from "../components/HouseholdProfile";
 
@@ -19,6 +20,7 @@ function age(dob: string): string {
 }
 
 const JUMPS = [
+  ["family", "Family"],
   ["kids", "Kids"],
   ["places", "Places"],
   ["contacts", "Contacts"],
@@ -43,6 +45,28 @@ export default function Household() {
           </a>
         ))}
       </div>
+
+      {!!data.family?.length && (
+        <section id="family">
+          <SectionHeader title="Family" hint="Our own numbers and emails. Kimi texts these, and uses them when a form needs one." />
+          <Card className="divide-y divide-line">
+            {data.family.map((m) => (
+              <div key={m.id} className="px-4 py-3">
+                <div className="text-[15px] font-semibold text-ink">{m.name}</div>
+                <div className="text-[13px] text-ink-3">{m.relation}</div>
+                <div className="mt-1 flex flex-wrap gap-x-3 text-[13px]">
+                  <a href={`tel:${m.phone.replace(/[^\d+]/g, "")}`} className="text-accent">
+                    {formatPhone(m.phone)}
+                  </a>
+                  <a href={`mailto:${m.email}`} className="break-all text-accent">
+                    {m.email}
+                  </a>
+                </div>
+              </div>
+            ))}
+          </Card>
+        </section>
+      )}
 
       <section id="kids">
         <SectionHeader title="Kids" />

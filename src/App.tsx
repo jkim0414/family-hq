@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { Routes, Route, NavLink, Navigate, useLocation } from "react-router-dom";
 import { useData } from "./dataStore";
 import Home from "./views/Home";
@@ -23,6 +23,32 @@ const NAV = [
   { to: "/household", label: "Household", icon: "people" },
   { to: "/assistant", label: "Kimi", icon: "kimi" },
 ] as const;
+
+/**
+ * One screen failing to draw (an item in a shape nobody planned for) shows a note on that screen,
+ * with the tabs still working, instead of a blank app that stays blank on every launch.
+ */
+class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    console.error("screen failed to draw", error);
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="mt-10 space-y-3 text-center text-sm text-ink-2">
+        <p>This screen couldn't be shown. Something on it is in a shape the app didn't expect.</p>
+        <p>The other tabs still work, and Kimi can still be reached by text.</p>
+        <button type="button" onClick={() => window.location.reload()} className="min-h-[44px] rounded-full bg-accent px-5 font-semibold text-white">
+          Reload
+        </button>
+      </div>
+    );
+  }
+}
 
 /** Unread replies from Kimi since this device last opened Chat. */
 function useChatUnread(active: boolean, me: Member | undefined): number {
@@ -128,6 +154,7 @@ export default function App() {
         {loading && <span className="pointer-events-none absolute right-4 top-2 z-10 animate-spin text-[13px] text-ink-3 md:hidden" aria-label="Refreshing" style={{ marginTop: "env(safe-area-inset-top)" }}>↻</span>}
 
         <main className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 ${onChat ? "pb-2" : "pb-6"} md:max-w-2xl md:overflow-visible md:px-0 md:pb-12 md:pt-8`}>
+          <ScreenBoundary key={loc.pathname}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/chat" element={<Chat />} />
@@ -146,6 +173,7 @@ export default function App() {
             <Route path="/digest" element={<Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </ScreenBoundary>
         </main>
       </div>
 

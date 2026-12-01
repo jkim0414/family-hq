@@ -1,7 +1,8 @@
 import { disablePush } from "./push";
 import { normalizeProfile } from "./data/facts";
+import { todayISO } from "./store";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Comm, Contact, CalEvent, Kid, Place, Routine, Todo, Suggestion, HouseholdProfile, Action, AuditEntry, Purchase, Schedule } from "./data/types";
+import type { Comm, Contact, CalEvent, Kid, Place, Routine, Todo, Suggestion, HouseholdProfile, Action, AuditEntry, Purchase, Schedule, FamilyContact } from "./data/types";
 
 export interface AppState {
   kids: Kid[];
@@ -19,6 +20,8 @@ export interface AppState {
   /** Invitations waiting on a parent's decision (not on the calendar yet). */
   invitations?: CalEvent[];
   profile: HouseholdProfile;
+  /** Alex, Sam and Grandma's own numbers and emails (from the app's configuration; shown on Household). */
+  family?: FamilyContact[];
   /** Who's signed in. A caregiver gets a trimmed app (her own chat; no money, logins, or setup). */
   me?: { id: string; name: string; role: "parent" | "caregiver" };
 }
@@ -143,9 +146,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }
 
   /** After a write: don't piggyback on a fetch that started before it. */
-  async function reloadAfterWrite(): Promise<void> {
+  async function reloadAfterWrite(force = false): Promise<void> {
     if (inflight.current) await inflight.current;
-    return load();
+    return load(force);
+  }
+
+  // What's on screen now, to put back when a change turns out not to have saved.
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const notSaved = () => {
+    setSaveError("That didn't save — check your connection and try again.");
+    setTimeout(() => setSaveError(null), 5000);
+  };
+  /**
+   * Send a change the screen already shows. If it doesn't save (offline, signed out, refused), the
+   * screen goes back to how it was and says so: a change that didn't happen must not look done.
+   */
+  async function write(url: string, body: unknown, before: AppState): Promise<void> {
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(String(r.status));
+      await reloadAfterWrite(); // reconcile with the server (generated ids, calendar sync, etc.)
+    } catch {
+      setData(before);
+      notSaved();
+      await reloadAfterWrite(true);
+    }
   }
 
   useEffect(() => {
@@ -153,10 +179,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
     // Refresh when the app comes back to the foreground (focus and
     // visibilitychange both fire — take one), and every minute while visible so
     // things Kimi files in the background show up without a manual refresh.
+    // "Today" is read at render: when the day turns over with nothing new from the server (an app
+    // left open overnight), render again so it isn't still showing yesterday.
+    let day = todayISO();
+    const newDay = () => {
+      if (todayISO() !== day) {
+        day = todayISO();
+        setData((d) => ({ ...d, events: [...d.events], todos: [...d.todos] }));
+      }
+    };
     const onFocus = () => {
+      newDay();
       if (document.visibilityState === "visible" && Date.now() - lastLoad.current > 3000) load();
     };
     const tick = setInterval(() => {
+      newDay();
       if (document.visibilityState === "visible") load();
     }, 60000);
     window.addEventListener("focus", onFocus);
@@ -182,8 +219,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         flip(!done);
-        setSaveError("That didn't save — check your connection and try again.");
-        setTimeout(() => setSaveError(null), 5000);
+        notSaved();
       });
   }
 
@@ -192,6 +228,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     op: "upsert" | "delete",
     item: { id: string } & Record<string, unknown>
   ) {
+    const before = dataRef.current;
     // Optimistic local update.
     setData((d) => {
       const list = [...(d[collection] as { id: string }[])];
@@ -203,15 +240,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       else list.push(item);
       return { ...d, [collection]: list };
     });
-    try {
-      await fetch("/api/mutate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ op, collection, item, id: item.id }),
-      });
-    } finally {
-      reloadAfterWrite(); // reconcile with server (generated ids, gcal sync, etc.)
-    }
+    await write("/api/mutate", { op, collection, item, id: item.id }, before);
   }
 
   // ── Swipe to delete, with Undo ────────────────────────────────────────────
@@ -280,47 +309,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }
 
   async function suggestion(id: string, action: "apply" | "dismiss") {
+    const before = dataRef.current;
     // Optimistically remove from the list.
     setData((d) => ({ ...d, suggestions: d.suggestions.filter((s) => s.id !== id) }));
-    try {
-      await fetch("/api/suggestion", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id, action }),
-      });
-    } finally {
-      await reloadAfterWrite();
-    }
+    await write("/api/suggestion", { id, action }, before);
   }
 
   async function decideAction(id: string, decision: "approve" | "decline") {
+    const before = dataRef.current;
     // Optimistically drop it from the pending list; the server result reconciles on reload.
     setData((d) => ({
       ...d,
       actions: (d.actions || []).map((a) => (a.id === id ? { ...a, status: decision === "approve" ? "executed" : "declined" } : a)),
     }));
-    try {
-      await fetch("/api/action", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id, decision }),
-      });
-    } finally {
-      await reloadAfterWrite();
-    }
+    await write("/api/action", { id, decision }, before);
   }
 
   async function saveProfile(profile: HouseholdProfile) {
+    const before = dataRef.current;
     setData((d) => ({ ...d, profile }));
-    try {
-      await fetch("/api/profile", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ profile }),
-      });
-    } finally {
-      await reloadAfterWrite();
-    }
+    await write("/api/profile", { profile }, before);
   }
 
   async function requestLogin(email: string) {

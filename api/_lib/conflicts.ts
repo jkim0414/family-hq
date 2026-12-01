@@ -1,6 +1,6 @@
 import { redis } from "./db.js";
 import { getWorkBlocks, normTitle, formatBlocks, type WorkBlock, type Parent } from "./workcal.js";
-import { PARENTS, memberName } from "./privacy.js";
+import { PARENTS, memberName, canSee } from "./privacy.js";
 import { titlesSimilar } from "./util.js";
 import { onCalendar } from "../../src/data/invites.js";
 import { toHomeZone, wallToUtc, utcToWall, HOME_TZ, fmt12 } from "../../src/data/tz.js";
@@ -149,7 +149,12 @@ export async function findConflicts(events: CalEvent[], opts: { only?: string[] 
   for (const e of upcoming.sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")))) {
     const id = e.seriesId ? `series:${e.seriesId}` : e.id;
     if (doneSeries.has(id)) continue;
-    const { parents, anyOne } = responsibleFor(e);
+    const r = responsibleFor(e);
+    // Only the parents who can see the event: one kept within a chat the other parent isn't in
+    // (a surprise for them) is never raised to that parent, and isn't "whoever can take it".
+    const parents = r.parents.filter((p) => canSee(e, p));
+    const anyOne = r.anyOne && parents.length === r.parents.length;
+    if (!parents.length) continue;
     const clashes: Clash[] = [];
     const planned: string[] = [];
     let free = 0;

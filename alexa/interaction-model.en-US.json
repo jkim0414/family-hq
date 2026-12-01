@@ -1,0 +1,254 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "family hq",
+      "intents": [
+        {
+          "name": "KimiIntent",
+          "slots": [
+            {
+              "name": "request",
+              "type": "KIMI_PHRASE"
+            }
+          ],
+          "samples": [
+            "{request}",
+            "to {request}",
+            "about {request}",
+            "that {request}",
+            "if {request}",
+            "whether {request}",
+            "for {request}"
+          ]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        }
+      ],
+      "types": [
+        {
+          "name": "KIMI_PHRASE",
+          "values": [
+            {
+              "name": {
+                "value": "what's on tomorrow"
+              }
+            },
+            {
+              "name": {
+                "value": "what's on the calendar today"
+              }
+            },
+            {
+              "name": {
+                "value": "what do we have this weekend"
+              }
+            },
+            {
+              "name": {
+                "value": "is anything happening saturday morning"
+              }
+            },
+            {
+              "name": {
+                "value": "when is the next school holiday"
+              }
+            },
+            {
+              "name": {
+                "value": "what time is pickup today"
+              }
+            },
+            {
+              "name": {
+                "value": "add a checkup friday at three"
+              }
+            },
+            {
+              "name": {
+                "value": "put soccer practice on the calendar for tuesday at five"
+              }
+            },
+            {
+              "name": {
+                "value": "remind me to buy milk"
+              }
+            },
+            {
+              "name": {
+                "value": "add paper towels to the to do list"
+              }
+            },
+            {
+              "name": {
+                "value": "what's on my to do list"
+              }
+            },
+            {
+              "name": {
+                "value": "did the school send anything today"
+              }
+            },
+            {
+              "name": {
+                "value": "is there school on monday"
+              }
+            },
+            {
+              "name": {
+                "value": "who's doing drop off tomorrow"
+              }
+            },
+            {
+              "name": {
+                "value": "what should we have for dinner"
+              }
+            },
+            {
+              "name": {
+                "value": "when is the next game"
+              }
+            },
+            {
+              "name": {
+                "value": "move the haircut to thursday"
+              }
+            },
+            {
+              "name": {
+                "value": "cancel the playdate on sunday"
+              }
+            },
+            {
+              "name": {
+                "value": "what's the weather tomorrow"
+              }
+            },
+            {
+              "name": {
+                "value": "text me the address for the party"
+              }
+            },
+            {
+              "name": {
+                "value": "what time does the movie start"
+              }
+            },
+            {
+              "name": {
+                "value": "how many days until winter break"
+              }
+            },
+            {
+              "name": {
+                "value": "did anyone rsvp to the party"
+              }
+            },
+            {
+              "name": {
+                "value": "what do the kids need for the field trip"
+              }
+            },
+            {
+              "name": {
+                "value": "is the library book due this week"
+              }
+            },
+            {
+              "name": {
+                "value": "remember that the plumber is coming wednesday"
+              }
+            },
+            {
+              "name": {
+                "value": "what's left to do today"
+              }
+            },
+            {
+              "name": {
+                "value": "check off the permission slip"
+              }
+            },
+            {
+              "name": {
+                "value": "when is the parent teacher conference"
+              }
+            },
+            {
+              "name": {
+                "value": "what's happening after school today"
+              }
+            },
+            {
+              "name": {
+                "value": "are we free next friday night"
+              }
+            },
+            {
+              "name": {
+                "value": "book a table for four on saturday"
+              }
+            },
+            {
+              "name": {
+                "value": "what did the teacher email about"
+              }
+            },
+            {
+              "name": {
+                "value": "add piano lessons every thursday at five"
+              }
+            },
+            {
+              "name": {
+                "value": "what's for lunch at school tomorrow"
+              }
+            },
+            {
+              "name": {
+                "value": "anything due this week"
+              }
+            },
+            {
+              "name": {
+                "value": "what time is the recital"
+              }
+            },
+            {
+              "name": {
+                "value": "when do the kids get their flu shots"
+              }
+            },
+            {
+              "name": {
+                "value": "order more dishwasher pods"
+              }
+            },
+            {
+              "name": {
+                "value": "is grandma picking up today"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

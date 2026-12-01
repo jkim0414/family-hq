@@ -8,17 +8,35 @@ import { canSeeArtifact } from "./privacy.js";
 // One approval covers the whole job — long enough to finish even across cron ticks.
 const APPROVAL_WINDOW_MS = 6 * 60 * 60 * 1000;
 
-/** Wake a paused browser task with the parent's decision. */
-async function pokeTask(taskId: string, text: string, granted: boolean): Promise<void> {
-  const task = await getTask(taskId);
-  if (!task) return;
-  (task.thread as unknown[]).push({ role: "user", content: `[system · approval]\n${text}` });
-  task.log.push({ at: new Date().toISOString(), kind: "system", text });
-  task.waitingOn = undefined;
-  task.approvedUntil = granted ? new Date(Date.now() + APPROVAL_WINDOW_MS).toISOString() : undefined;
-  task.status = "running";
-  task.nextCheckAt = new Date().toISOString();
-  await saveTask(task);
+/**
+ * Wake a paused browser task with the parent's decision — only the job that is actually waiting on
+ * this card. A card left over from a job that has since finished, been stopped, or moved on to a
+ * newer request wakes nothing (waking a finished job with "approved, go ahead" could buy twice).
+ */
+async function pokeTask(taskId: string, actionId: string, text: string, granted: boolean): Promise<boolean> {
+  // The job is saved under its own lock; wait out a holder that's only passing through.
+  const until = Date.now() + 6000;
+  let locked = false;
+  while (!(locked = (await redis.set(`task_lock:${taskId}`, "1", { nx: true, ex: 60 })) === "OK") && Date.now() < until) await new Promise((r) => setTimeout(r, 400));
+  try {
+    const task = await getTask(taskId);
+    if (!task || ["done", "cancelled", "failed"].includes(task.status) || task.waitingOn !== actionId) return false;
+    (task.thread as unknown[]).push({ role: "user", content: `[system · approval]\n${text}` });
+    task.log.push({ at: new Date().toISOString(), kind: "system", text });
+    task.waitingOn = undefined;
+    // What was asked becomes what's approved only now; a no leaves nothing approved.
+    task.approvedFor = granted ? task.pendingApproval || task.approvedFor : undefined;
+    task.pendingApproval = undefined;
+    task.approvedUntil = granted ? new Date(Date.now() + APPROVAL_WINDOW_MS).toISOString() : undefined;
+    if (!granted) task.guardOverride = false;
+    task.status = "running";
+    task.activeSince = new Date().toISOString();
+    task.nextCheckAt = new Date().toISOString();
+    await saveTask(task);
+    return true;
+  } finally {
+    if (locked) await redis.del(`task_lock:${taskId}`).catch(() => {});
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -115,7 +133,8 @@ async function perform(action: Action, by: "alex" | "sam"): Promise<string> {
   switch (action.kind) {
     case "confirm_step": {
       const p = action.payload as StepPayload;
-      await pokeTask(p.taskId, `Approval GRANTED by ${by} for: ${p.description}\nGo ahead with it and finish the job. If what you're about to do turns out different from this (item, price, date, recipient), ask again with request_approval.`, true);
+      const woke = await pokeTask(p.taskId, action.id, `Approval GRANTED by ${by} for: ${p.description}\nGo ahead with it and finish the job. If what you're about to do turns out different from this (item, price, date, recipient), ask again with request_approval.`, true);
+      if (!woke) return "That task has already finished or moved on, so there was nothing to continue. Ask Kimi if it still needs doing.";
       return "Approved — the task is continuing";
     }
     case "send_email": {
@@ -152,7 +171,7 @@ export async function decideAction(id: string, decision: "approve" | "decline", 
     await addAudit({ kind: "declined", summary: a.title, by, ref: a.id, privateTo: a.privateTo, audience: a.audience });
     if (a.kind === "confirm_step") {
       const p = a.payload as StepPayload;
-      await pokeTask(p.taskId, `Approval DECLINED by ${by} for: ${p.description}\nDo NOT perform it. Wrap up: report what was done so far and what's pending.`, false);
+      await pokeTask(p.taskId, a.id, `Approval DECLINED by ${by} for: ${p.description}\nDo NOT perform it. Wrap up: report what was done so far and what's pending.`, false);
     }
     return a;
   }

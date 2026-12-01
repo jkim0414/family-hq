@@ -6,7 +6,9 @@ import { redis } from "./db.js";
 // check each is still open — not already done, not a confirmation, not past — and text what's left.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface PendingAlert { commId: string; title: string; summary: string; owner: string[]; at: string }
+// cancels: events on the calendar the filer read the message as calling off ("[id] date title — reason"),
+// for Kimi to check against the message and take down.
+export interface PendingAlert { commId: string; title: string; summary: string; owner: string[]; at: string; cancels?: string[] }
 const KEY = "alerts_pending";
 
 export async function queueAlerts(list: PendingAlert[]): Promise<void> {

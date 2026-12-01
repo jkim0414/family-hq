@@ -1,4 +1,5 @@
 import { todayISO, daysUntil, displayDate, isEventPast, homeSortKey, isTodoUrgent } from "./store";
+import { toHomeZone } from "./data/tz";
 import type { CalEvent, Todo } from "./data/types";
 
 // One chronological stream of "things happening": events and due to-dos,
@@ -18,8 +19,23 @@ const addDays = (iso: string, n: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-/** Group events and open to-dos by home-zone day, once. */
-function byDay(events: CalEvent[], todos: Todo[]): Map<string, AgendaItem[]> {
+/**
+ * The home-zone days an event covers. A span (a school break, a trip, a visit) covers each of its
+ * days; an evening that runs past midnight or a red-eye is still one day's event.
+ */
+function daysOf(e: CalEvent): string[] {
+  const start = displayDate(e);
+  const end = e.allDay ? e.endDate || start : toHomeZone(e).endDate || start;
+  const span = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000);
+  if (!(span >= (e.allDay ? 1 : 2))) return [start];
+  return Array.from({ length: Math.min(span, 60) + 1 }, (_, i) => addDays(start, i));
+}
+
+/**
+ * Group events and open to-dos by home-zone day, once. `spread`: a multi-day event appears under
+ * each day it covers; otherwise once, under its first day that isn't before `from`.
+ */
+function byDay(events: CalEvent[], todos: Todo[], opts: { spread?: boolean; from?: string } = {}): Map<string, AgendaItem[]> {
   const map = new Map<string, AgendaItem[]>();
   const push = (date: string, it: AgendaItem) => {
     const list = map.get(date);
@@ -27,19 +43,23 @@ function byDay(events: CalEvent[], todos: Todo[]): Map<string, AgendaItem[]> {
     else map.set(date, [it]);
   };
   const sortedEvents = [...events].sort((a, b) => homeSortKey(a).localeCompare(homeSortKey(b)));
-  for (const e of sortedEvents) push(displayDate(e), { kind: "event", e });
+  for (const e of sortedEvents) {
+    const days = daysOf(e);
+    if (opts.spread) for (const d of days) push(d, { kind: "event", e });
+    else push(days.find((d) => !opts.from || d >= opts.from) || days[0], { kind: "event", e });
+  }
   for (const t of todos) if (!t.done && t.due) push(t.due, { kind: "todo", t });
   return map;
 }
 
 /** Items for one day: all-day events, timed events by start, then to-dos due that day. */
 export function itemsForDay(events: CalEvent[], todos: Todo[], date: string): AgendaItem[] {
-  return byDay(events, todos).get(date) || [];
+  return byDay(events, todos, { spread: true }).get(date) || [];
 }
 
 /** Consecutive day groups starting at `from` for `days` days (empty days omitted unless `keepEmpty`). */
 export function dayGroups(events: CalEvent[], todos: Todo[], from: string, days: number, keepEmpty = false): DayGroup[] {
-  const map = byDay(events, todos);
+  const map = byDay(events, todos, { spread: true });
   const out: DayGroup[] = [];
   for (let i = 0; i < days; i++) {
     const date = addDays(from, i);
@@ -55,7 +75,8 @@ export function upcomingGroups(events: CalEvent[], todos: Todo[]): { overdue: To
   const open = todos.filter((t) => !t.done);
   const overdue = open.filter((t) => t.due && daysUntil(t.due) < 0).sort((a, b) => a.due!.localeCompare(b.due!));
   const undated = open.filter((t) => !t.due);
-  const map = byDay(events.filter((e) => !isEventPast(e)), open.filter((t) => t.due && t.due >= today));
+  // Something already under way (a break that started Monday) is listed from today, not under a past day.
+  const map = byDay(events.filter((e) => !isEventPast(e)), open.filter((t) => t.due && t.due >= today), { from: today });
   const days = [...map.keys()].sort().map((date) => ({ date, items: map.get(date)! }));
   return { overdue, days, undated };
 }
